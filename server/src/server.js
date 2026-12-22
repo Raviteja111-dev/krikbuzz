@@ -1,20 +1,25 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { getConfig } from './config/env.js';
+import { createRuntime } from './runtime.js';
 import { attachWebSocketServer } from './websocket/index.js';
 import { createLogger } from './utils/logger.js';
 
 async function main() {
   let config;
+  let logger;
+  let runtime;
+
   try {
     config = getConfig();
+    logger = createLogger({ level: process.env.LOG_LEVEL || 'info' });
+    runtime = createRuntime({ config, logger });
   } catch (error) {
     console.error(error.message);
     process.exit(1);
   }
 
-  const logger = createLogger({ level: process.env.LOG_LEVEL || 'info' });
-  const app = createApp({ config, logger });
+  const app = createApp({ config, logger, authService: runtime.authService });
   const server = http.createServer(app);
   const ws = attachWebSocketServer(server, { logger });
 
@@ -49,6 +54,9 @@ async function main() {
         server.closeIdleConnections?.();
         const connectionTimer = setTimeout(() => server.closeAllConnections?.(), 5000);
         connectionTimer.unref?.();
+      });
+      await runtime.close().catch((error) => {
+        logger.warn('Database pool shutdown error', { error });
       });
       process.exit(0);
     } catch (error) {

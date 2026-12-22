@@ -59,6 +59,29 @@ async function main() {
     return formatBody(body);
   });
 
+  await check('GET /api/auth/me rejects missing Bearer tokens with 401', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/me`);
+    const body = await res.json();
+    assert(res.status === 401, `expected 401, got ${res.status}`);
+    assert(
+      body.error === 'Authentication required',
+      `unexpected body ${JSON.stringify(body)}`,
+    );
+    return formatBody(body);
+  });
+
+  await check('POST /api/auth/signup validates input before calling Supabase', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = await res.json();
+    assert(res.status === 400, `expected 400, got ${res.status}`);
+    assert(typeof body.error === 'string' && body.error.length > 0, 'missing validation error');
+    return formatBody(body);
+  });
+
   const assetPath = homeHtml.match(/\/assets\/[^"']+\.js/)?.[0];
   await check('Built JS asset is served and cacheable', async () => {
     assert(assetPath, 'no built JS asset found in index.html');

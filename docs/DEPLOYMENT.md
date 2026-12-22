@@ -63,10 +63,10 @@ Do not set `NODE_ENV=production` in a way that removes client devDependencies be
 |---|---|---|
 | Supabase project region | TBD | Project not created yet |
 | Application hosting region | TBD | Choose closest to Supabase region (e.g. Mumbai/Singapore projects → an Asia region if the provider offers it) |
-| DB connection type | Session pooler or direct Postgres (never transaction pooling) | Policy fixed; endpoint chosen in Phase 2 |
+| DB connection type | Session pooler or direct Postgres (never transaction pooling) | Enforced in env schema and pool code (port 6543 rejected); real endpoint TBD |
 | Public URL | TBD | Blocked on hosting credentials |
 
-This table will be updated with the actual region and endpoint in Phase 2 when the Supabase project and host exist.
+Both the Supabase project itself and the hosting account are still unprovisioned in this environment; update this table with the actual project region, connection endpoint and public URL once credentials exist (Phase 2 implementation is complete and verified locally with embedded PGlite + fake Supabase).
 
 ## 4. Environment variables
 
@@ -77,11 +77,14 @@ Copy `.env.example` and configure per environment. Never commit `.env`; never ex
 | `NODE_ENV` | Phase 1 | `production` on the host |
 | `PORT` | Phase 1 | Usually injected by the host |
 | `CLIENT_ORIGIN` | Optional | Same-origin in production; kept for explicit origin configuration if needed |
-| `DATABASE_URL` | Phase 2 | Supabase session pooler or direct Postgres connection string (SSL) |
-| `SUPABASE_URL` | Phase 2 | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Phase 2 | Backend sign-in client; publishable/anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Phase 2 | Backend admin client only (seed script, user creation); never sent to browser |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Phase 2 | Used only by `npm run seed:admin`; never printed |
+| `DATABASE_URL` | Phase 2 runtime | Supabase session pooler or direct Postgres connection string (SSL) |
+| `DATABASE_SSL` | Phase 2 runtime | `auto` (default: TLS for remote hosts, off for localhost), `require`, `verify` or `disable` |
+| `DATABASE_SSL_CA` | Optional | PEM CA certificate; when set, TLS uses strict verification |
+| `DB_POOL_MAX`, `DB_IDLE_TIMEOUT_MS`, `DB_CONNECTION_TIMEOUT_MS` | Phase 2 runtime | Pool sizing/timeouts; defaults `10`, `30000`, `10000` |
+| `SUPABASE_URL` | Phase 2 runtime | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Phase 2 runtime | Backend sign-in client; publishable/anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Phase 2 runtime | Backend admin client only (user creation/verification, seed script); never sent to browser |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Phase 2 seed script | Used only by `npm run seed:admin`; never printed |
 | `GROQ_API_KEY`, `GROQ_MODERATION_MODEL` | Phase 6 | Chat moderation only |
 | `GEMINI_API_KEY`, `GEMINI_COMMENTARY_MODEL`, `GEMINI_ASK_MODEL` | Phase 7 | Ball commentary and Ask the Match only |
 | `SIMULATOR_ENABLED=true` | Phase 3 | Demo simulator toggle |
@@ -91,13 +94,13 @@ Copy `.env.example` and configure per environment. Never commit `.env`; never ex
 
 `CRICKET_API_KEY` and `CRICKET_API_BASE` are intentionally removed per authoritative override #9.
 
-Secrets are validated at startup with Zod; invalid configuration fails fast with a clear message that never includes secret values. The structured logger redacts keys matching password/secret/token/API-key/connection names.
+Secrets are validated at startup with Zod; invalid configuration fails fast with a clear message that never includes secret values. The server also refuses to start without `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, listing only the missing variable names. The structured logger redacts keys matching password/secret/token/API-key/connection names, and seed/migration scripts redact secret values from error output.
 
 ## 5. Deploy procedure (once credentials exist)
 
 1. Create/select an always-on service (Railway recommended). Link/authenticate using a token available in the environment.
 2. Set environment variables from section 4. Check Supabase project region and pick the closest host region.
-3. Run Phase 2 migrations and `npm run seed:admin` against the production database.
+3. Run `npm run db:migrate`, `npm run db:seed` and `npm run seed:admin` against the production database.
 4. Deploy: build `client/dist` and start the server with `npm start`.
 5. Verify with `node scripts/smoke.mjs https://<public-url>` and record results below.
 6. Run feature checks for completed phases (health, DB, simulator cadence, WebSocket, auth, 50-client load test in Phase 4).
@@ -116,6 +119,18 @@ Secrets are validated at startup with Zod; invalid configuration fails fast with
 | Simulator alive on public URL | N/A — Phase 3 |
 | 50-client public load test | NOT RUN — Phase 4 |
 
+### Phase 2 deployment verification log
+
+| Check | Result |
+|---|---|
+| Local production build | PASS — Vite 6.4.6, 2026-12-22 |
+| Local production smoke with dummy-format DB/Supabase env (8 checks) | PASS — startup with required env keys, health, SPA root, SPA fallback, API 404, `/api/auth/me` 401, `/api/auth/signup` 400 validation, asset cache, WS ping/pong |
+| Fail-fast startup without required env | PASS — exits 1 listing missing variable names without values |
+| Supabase session/direct connection + migrations on real project | NOT RUN — blocked on credentials |
+| `npm run db:seed` and `npm run seed:admin` on real project | NOT RUN — blocked on credentials |
+| Public signup/login with real Supabase Auth | NOT RUN — blocked on credentials |
+| Public deployment | NOT RUN — blocked |
+
 ## 6. Production verification checklist (all phases)
 
 - [ ] Public homepage returns the built React SPA (200, `text/html`).
@@ -125,7 +140,8 @@ Secrets are validated at startup with Zod; invalid configuration fails fast with
 - [ ] HTTPS and WSS work on the same host.
 - [ ] WebSocket upgrade succeeds for `/ws?matchId=demo&since=<seq>`; invalid upgrades get JSON errors.
 - [ ] Process stays alive and simulator commits at least one ball every 2.5 s (Phase 3).
-- [ ] DB SSL + session/direct connection works; transactions/row locks/advisory lock behave (Phase 2/3).
+- [ ] DB SSL + session/direct connection works; transactions/row locks/advisory lock behave (Phase 2 code + local tests done; real Supabase connection pending, advisory lock tested with Phase 3).
+- [ ] Signup/login work against real Supabase Auth; `/api/auth/me` returns role from `profiles`; admin seed account can access admin routes and fan accounts receive 403 (local PGlite/fake tests done; real Supabase pending).
 - [ ] Sequence numbers persist across a backend restart (Phase 3).
 - [ ] No backend secrets appear in the client bundle or responses (check built JS).
 - [ ] SPA deep-link refresh works for client routes.

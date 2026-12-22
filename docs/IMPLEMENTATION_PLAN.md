@@ -1,6 +1,6 @@
 # Krikbuzz Live — Implementation Plan
 
-Last updated: 2026-12-22 (Phase 1 complete)
+Last updated: 2026-12-22 (Phase 2 implemented; live Supabase and deployment verification blocked)
 Deadline: 27 December 2026, 23:59 IST · Feature freeze: 26 December 2026
 
 Only one phase is executed at a time. A phase is complete only when its tests pass, the build works, the deployed URL is verified (when deployment credentials are available), and `REQUIREMENTS.md` is updated with evidence. No optional feature starts while a mandatory requirement is failing.
@@ -38,11 +38,11 @@ Verification:
 - Production smoke (`NODE_ENV=production node server/src/server.js` + `npm run smoke`): 6/6 checks pass.
 - Public deployment: BLOCKED — no hosting token/CLI in the environment. `railway.json`, `.nvmrc` and `docs/DEPLOYMENT.md` are prepared; `scripts/smoke.mjs` is ready to verify the public URL.
 
-### Phase 2 — Database, Supabase auth, roles, admin seed — NOT STARTED
+### Phase 2 — Database, Supabase auth, roles, admin seed — IMPLEMENTED (live Supabase + deployment verification BLOCKED)
 
 Scope:
 
-1. PostgreSQL schema and versioned migrations in `database/migrations` (`profiles`, `matches`, `match_games`, `innings`, `balls`, `predictions`, `chat_messages`, future `innings_summaries`), indexes and constraints. Seed `demo` match.
+1. PostgreSQL schema and versioned migrations in `database/migrations` (`profiles`, `matches`, `match_games`, `innings`, `balls`, `predictions`, `chat_messages`, `innings_summaries`), indexes and constraints. Seed `demo` match.
 2. `pg.Pool` with Supabase session pooler or direct Postgres over SSL (never transaction pooling); transaction helper with `BEGIN`/`COMMIT`/`ROLLBACK` and connection release.
 3. Supabase clients: backend-only service-role admin client (`autoRefreshToken:false`, `persistSession:false`) and anonymous client for password sign-in. No service-role key in frontend.
 4. `POST /api/auth/signup`, `POST /api/auth/login` with exact response contracts, Zod validation, duplicate/weak password/invalid credential handling, profile creation with role `fan` only.
@@ -52,9 +52,25 @@ Scope:
 8. Tests: auth contracts, role enforcement (seeded admin allowed on admin route; fan 403; no role self-assignment), seed idempotency, DB connectivity.
 9. Deploy and verify public URL.
 
-Exit gate: M1 VERIFIED with test evidence and deployment smoke; `REQUIREMENTS.md` updated.
+Delivered:
 
-Blockers: real Supabase project credentials (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) and hosting credentials are required for end-to-end verification and deployment. Check Supabase region and select matching hosting region.
+- `database/migrations/001_initial_schema.sql`, `database/schema.sql`, idempotent `database/seed.sql` (`demo` match, game 1, innings 1, 11-player squads).
+- `server/src/db/{pool,transaction,migrate,seed,execute}.js`; port 6543 rejected in env and code; SSL modes `auto|require|verify|disable`; `withTransaction` guarantees rollback and release.
+- `server/src/config/supabase.js`, `server/src/repositories/profiles.repository.js`, `server/src/services/auth.service.js`, `server/src/services/adminSeed.service.js`.
+- `server/src/middleware/{auth,rateLimit}.js`, `server/src/routes/auth.routes.js`, `server/src/runtime.js`; `GET /api/auth/me` convenience endpoint; server fails fast on missing runtime env and closes the pool on shutdown.
+- Scripts: `npm run db:migrate`, `npm run db:seed`, `npm run seed:admin`.
+- Frontend: `AuthContext` with localStorage persistence verified via `/api/auth/me`, login/signup pages with validation/loading/error states, auth-aware header with admin badge/logout, `/login` and `/signup` routes.
+- Tests added: env (Phase 2 cases), DB pool/transaction, auth service, admin seed, auth HTTP/middleware/rate limiter, PGlite database/auth integration, frontend auth UI.
+
+Verification:
+
+- `npm test`: **120/120 tests pass across 11 files** (env 13, DB unit 10, auth service 26, admin seed 12, auth HTTP 14, health 6, static 5, WebSocket 11, PGlite integration 9, frontend shell 4, frontend auth 10).
+- `npm run build`: Vite production build succeeds (`client/dist`: HTML 0.74 kB, CSS 18.28 kB, JS 276.88 kB).
+- Production smoke with dummy-format DB/Supabase env (`NODE_ENV=production` + `server/src/server.js` + `npm run smoke`): **8/8 checks pass** (health, SPA root, SPA fallback, API 404, `/api/auth/me` 401, `/api/auth/signup` 400 validation, hashed asset caching, WebSocket ping/pong). This verifies routing/startup, not live Supabase.
+- Fail-fast startup without credentials exits 1 with missing-variable names; `npm run seed:admin` without credentials exits 1 clearly.
+- Exit gate: M1 **IMPLEMENTED**, not fully VERIFIED — live Supabase Auth/Postgres migration, seed, admin seeding and public deployment smoke are BLOCKED (no credentials/hosting token).
+
+Blockers: real Supabase project credentials (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`), `ADMIN_EMAIL`/`ADMIN_PASSWORD`, and hosting credentials are required for end-to-end verification and deployment. Check Supabase region and select matching hosting region.
 
 ### Phase 3 — Scoring engine, simulator, lifecycle, scoreboard — NOT STARTED
 

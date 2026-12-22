@@ -2,7 +2,7 @@
 
 A real-time cricket match centre built for match day: live scoreboard, ball-by-ball feed, over predictions, leaderboard, fan chat and grounded AI commentary / "Ask the Match". Mobile-first, one public URL, one Express service serving the React SPA, REST API and native WebSocket hub.
 
-> **Current status: Phase 1 complete (foundation).** The public deployment is blocked pending hosting credentials; the production build and smoke checks pass locally. See `REQUIREMENTS.md` for the live requirement tracker and `docs/IMPLEMENTATION_PLAN.md` for the phase plan. Features beyond Phase 1 are planned and not claimed as implemented.
+> **Current status: Phase 2 implemented (database schema, Supabase auth, roles, admin seed, auth UI).** Live verification against a real Supabase project and the public deployment are blocked pending credentials; all local tests, production build and production-mode smoke checks (dummy-format env) pass. See `REQUIREMENTS.md` for the live requirement tracker and `docs/IMPLEMENTATION_PLAN.md` for the phase plan. Features beyond Phase 2 are planned and not claimed as implemented.
 
 ## What is in Phase 1
 
@@ -13,12 +13,22 @@ A real-time cricket match centre built for match day: live scoreboard, ball-by-b
 - **Client:** React 19 + Vite 6 + Tailwind CSS 3 + React Router + Lucide. Mobile-first dark sports UI with brand header, hero, honest empty match state (no mock scores), feature grid, live API status card with retry, 404 page, skip link, focus-visible styles, reduced-motion support.
 - **Tests and tooling:** Vitest (node + jsdom), Supertest, `ws` integration tests, `scripts/smoke.mjs` production smoke test.
 
+## What is in Phase 2
+
+- **Database schema and migrations:** `database/migrations/001_initial_schema.sql` (plus snapshot `database/schema.sql`) creates `profiles`, `matches`, `match_games`, `innings`, `balls`, `predictions`, `chat_messages` and `innings_summaries` with checks, unique/partial-unique indexes and foreign keys. Idempotent `database/seed.sql` creates the `demo` match, game 1 and innings 1.
+- **PostgreSQL connection layer:** `pg.Pool` with SSL modes (`auto|require|verify|disable`), pool/timeout settings, port 6543 rejection in env and code, `withTransaction` (BEGIN/COMMIT/ROLLBACK with guaranteed release) and profiles repository.
+- **Supabase Auth:** backend-only admin client (service role) and anon client for password sign-in; `POST /api/auth/signup` (always creates a `fan` profile), `POST /api/auth/login`, and `GET /api/auth/me`; token verification via Supabase with role read from `profiles` on every request.
+- **Roles and middleware:** `authenticate`, `requireFan` and `requireAdmin`; unknown roles and missing profiles are rejected; role self-assignment is impossible.
+- **Admin seed:** `npm run seed:admin` validates `ADMIN_EMAIL`/`ADMIN_PASSWORD`, finds or creates the Auth user, upserts `profiles.role = 'admin'`, is idempotent and never prints or returns secrets.
+- **Auth UI:** login and signup pages with client-side validation, loading/error states, localStorage session persistence re-verified via `/api/auth/me`, auth-aware header with admin badge and logout.
+- **Scripts:** `npm run db:migrate`, `npm run db:seed`, `npm run seed:admin`; server fails fast at startup when `DATABASE_URL`/Supabase keys are missing.
+
 ## Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, server, static frontend, health, WebSocket foundation, first deployment | Complete; deployment BLOCKED (credentials) |
-| 2 | Supabase Postgres schema/migrations, Supabase Auth, roles, admin seed script, auth UI | Planned |
+| 2 | Supabase Postgres schema/migrations, Supabase Auth, roles, admin seed script, auth UI | Implemented; live Supabase + deployment verification BLOCKED (credentials) |
 | 3 | Scoring engine, transactional `commitDelivery`, 2500 ms deadline simulator with single writer, lifecycle, full `/api/matches` snapshot, scoreboard UI | Planned |
 | 4 | Ball broadcast, batch replay/live handoff, reconnect client, public 50-client load test | Planned |
 | 5 | Predictions, locking, 10/3/0 scoring, voiding, leaderboard | Planned |
@@ -32,7 +42,7 @@ Authoritative constraints applied from day one: `SIMULATOR_INTERVAL_MS=2500` (ma
 
 - **Client:** React, Vite, Tailwind CSS, React Router, Lucide icons, native WebSocket (Phase 4), Fetch API.
 - **Server:** Node.js, Express, native `ws`, Zod, Helmet, structured logger.
-- **Database/Auth (Phase 2+):** Supabase PostgreSQL via `pg` (session pooler or direct), Supabase Auth.
+- **Database/Auth (Phase 2):** Supabase PostgreSQL via `pg` (session pooler or direct), Supabase Auth, embedded PGlite for migration/DB tests.
 - **AI (Phases 6–7):** Groq (moderation), Gemini (commentary, Ask phrasing), deterministic template fallback.
 - **Testing:** Vitest, Supertest, `ws`, jsdom, Testing Library.
 - **Deployment:** single always-on service; `railway.json` prepared (Railway/Nixpacks). No free tier that sleeps.
@@ -45,10 +55,13 @@ krikbuzz/
 │   ├── public/favicon.svg
 │   ├── src/
 │   │   ├── components/common/   Layout, Header, Footer, ApiStatusBadge
+│   │   ├── components/auth/     AuthField
 │   │   ├── components/home/     Hero, MatchCentreSection, FeatureGrid, ServiceStatus
+│   │   ├── context/             AuthContext (session persistence + /api/auth/me verification)
 │   │   ├── hooks/               useApiHealth
-│   │   ├── pages/               HomePage, NotFoundPage
+│   │   ├── pages/               HomePage, LoginPage, SignupPage, NotFoundPage
 │   │   ├── services/            api.js
+│   │   ├── utils/               authValidation.js
 │   │   ├── styles/              index.css
 │   │   ├── App.jsx
 │   │   └── main.jsx
@@ -56,14 +69,19 @@ krikbuzz/
 │   └── vite.config.js
 ├── server/                 Express API + WebSocket + static serving
 │   └── src/
-│       ├── config/env.js
-│       ├── middleware/errorHandler.js
-│       ├── routes/              index.js, health.routes.js
+│       ├── config/              env.js, supabase.js
+│       ├── db/                  pool.js, transaction.js, migrate.js, seed.js, execute.js
+│       ├── middleware/          auth.js, errorHandler.js, rateLimit.js
+│       ├── repositories/        profiles.repository.js
+│       ├── services/            auth.service.js, adminSeed.service.js
+│       ├── scripts/             migrate.js, seed.js, seedAdmin.js
+│       ├── routes/              index.js, health.routes.js, auth.routes.js
 │       ├── websocket/           index.js, hub.js
-│       ├── utils/logger.js
+│       ├── utils/               logger.js, redact.js
+│       ├── runtime.js           config assertion + pool/Supabase/auth wiring
 │       ├── app.js
 │       └── server.js
-├── database/               migrations (Phase 2+)
+├── database/               migrations/001_initial_schema.sql, schema.sql, seed.sql
 ├── tests/                  unit, integration, websocket, frontend, load
 ├── scripts/smoke.mjs       production smoke verification
 ├── docs/                   ARCHITECTURE, API, DATABASE, DEPLOYMENT, IMPLEMENTATION_PLAN, WALKTHROUGH
@@ -76,13 +94,19 @@ krikbuzz/
 ## Requirements
 
 - Node.js 22 (minimum 20) and npm 10+.
-- No database or AI keys are needed for the Phase 1 home page, health endpoint, tests or build.
+- Tests and build need no credentials (supabase-js is faked and SQL runs in embedded PGlite).
+- Running the server outside tests requires `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`; `npm run seed:admin` additionally requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
 ## Quick start
 
 ```powershell
 npm install
-Copy-Item .env.example .env    # optional for Phase 1; fill values as phases land
+Copy-Item .env.example .env    # fill DATABASE_URL (session pooler/direct, port 5432), Supabase keys
+
+npm run db:migrate             # apply database/migrations (uses DATABASE_URL)
+npm run db:seed                # idempotently create the demo match
+npm run seed:admin             # create/promote ADMIN_EMAIL as profiles.role = 'admin'
+
 npm run dev                    # Express on :3000 + Vite on :5173 (proxying /api and /ws)
 ```
 
@@ -91,7 +115,7 @@ Open http://localhost:5173. Production-style local run:
 ```powershell
 npm run build
 $env:NODE_ENV = "production"
-npm start                      # http://localhost:3000 serves SPA + API + WS
+npm start                      # http://localhost:3000 serves SPA + API + WS (env required)
 npm run smoke -- http://localhost:3000
 ```
 
@@ -107,11 +131,14 @@ npm run smoke -- http://localhost:3000
 | `npm test` | Runs all Vitest suites |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Vitest with v8 coverage |
-| `npm run smoke -- <url>` | Production smoke checks (health, SPA, fallback, asset cache, WS ping/pong) |
+| `npm run db:migrate` | Applies pending SQL migrations from `database/migrations` |
+| `npm run db:seed` | Idempotently seeds the `demo` match |
+| `npm run seed:admin` | Creates/promotes `ADMIN_EMAIL` to `profiles.role = 'admin'` (idempotent, secret-safe) |
+| `npm run smoke -- <url>` | Production smoke checks (health, SPA, fallback, auth 401/400, asset cache, WS ping/pong) |
 
 ## Environment variables
 
-See `.env.example` for the full annotated list. Phase 1 uses `NODE_ENV`, `PORT`, `CLIENT_ORIGIN` (optional) and validates placeholders for later phases. Never commit `.env`; backend secrets (`DATABASE_URL`, Supabase service-role key, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_PASSWORD`) never go to the frontend.
+See `.env.example` for the full annotated list. Phase 2 runtime requires `DATABASE_URL` (Supabase session pooler or direct Postgres, port 5432; port 6543 is rejected), `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`; `DATABASE_SSL` defaults to `auto`. Never commit `.env`; backend secrets (`DATABASE_URL`, Supabase service-role key, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_PASSWORD`) never go to the frontend.
 
 Notes:
 
@@ -122,8 +149,9 @@ Notes:
 ## API and WebSocket summary
 
 - `GET /api/health` → `{ "status": "ok" }` — **implemented**.
+- `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me` (Bearer) — **implemented** (Phase 2); role always read from `profiles`.
 - `/ws?matchId=<id>&since=<seq>` — connection validation, ping/pong, per-match hub — **foundation implemented**; ball fan-out/replay in Phase 4.
-- Auth, matches snapshot/history, predictions, leaderboard, chat, Ask, admin simulate — **contracts documented** in `docs/API.md`, implementation in Phases 2–8.
+- Matches snapshot/history, predictions, leaderboard, chat, Ask, admin simulate — **contracts documented** in `docs/API.md`, implementation in Phases 3–8.
 
 ## Testing
 
@@ -131,16 +159,17 @@ Notes:
 npm test
 ```
 
-Current Phase 1 result: **33/33 tests pass** across 5 files — env validation (7), health/API foundation (6), static/SPA serving (5), WebSocket foundation (11), frontend shell (4). Production build succeeds and `scripts/smoke.mjs` passes 6/6 locally.
+Current Phase 2 result: **120/120 tests pass** across 11 files — env validation (13), DB pool/transaction (10), auth service (26), admin seed (12), auth HTTP/middleware/rate limit (14), health/API foundation (6), static/SPA serving (5), WebSocket foundation (11), PGlite database/auth integration (9), frontend shell (4), frontend auth (10). Production build succeeds and `scripts/smoke.mjs` passes 8/8 locally against production mode with dummy-format DB/Supabase env; real Supabase verification is blocked on missing credentials.
 
 ## Deployment
 
 One service, one URL. `railway.json` and `.nvmrc` are prepared; see `docs/DEPLOYMENT.md` for build/start commands, region selection (must match the Supabase project region), Supabase connection type (session pooler or direct, never transaction pooling), environment variables, and the verification checklist. **No public URL exists yet** — deployment is blocked on hosting credentials in the current environment.
 
-## Known limitations (Phase 1)
+## Known limitations (Phase 2)
 
 - Public deployment not yet performed (no provider credentials).
-- No database, auth, simulator, predictions, chat or AI yet — those are Phases 2–7.
+- Live Supabase project verification is blocked: no `DATABASE_URL`, Supabase keys, or `ADMIN_EMAIL`/`ADMIN_PASSWORD` in this environment. Migrations, seed, auth flows and admin seeding are covered by embedded PGlite + fake Supabase tests only.
+- No simulator, ball feed, predictions, chat or AI yet — those are Phases 3–7.
 - WebSocket connections currently validate, register and answer ping/pong; they do not yet receive ball events.
 - React Router uses `v7_startTransition` and `v7_relativeSplatPath` future flags to prepare for v7.
 

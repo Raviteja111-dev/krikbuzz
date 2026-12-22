@@ -18,11 +18,15 @@
     "build": "npm run build --workspace client",
     "start": "npm run start --workspace server",
     "smoke": "node scripts/smoke.mjs",
+    "db:migrate": "node server/src/scripts/migrate.js",
+    "db:seed": "node server/src/scripts/seed.js",
+    "seed:admin": "node server/src/scripts/seedAdmin.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",

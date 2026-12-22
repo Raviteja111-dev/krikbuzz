@@ -1,10 +1,19 @@
 import { Router } from 'express';
 import { healthRouter } from './health.routes.js';
+import { createAuthRouter } from './auth.routes.js';
+import { createAuthMiddleware } from '../middleware/auth.js';
+import { createUnavailableAuthService } from '../services/auth.service.js';
+import { logger as defaultLogger } from '../utils/logger.js';
 
-export function createApiRouter() {
+export function createApiRouter({
+  authService = createUnavailableAuthService(),
+  logger = defaultLogger,
+} = {}) {
   const router = Router();
+  const authMiddleware = createAuthMiddleware({ authService, logger });
 
   router.use('/health', healthRouter);
+  router.use('/auth', createAuthRouter({ authService, authMiddleware }));
 
   router.use((req, res) => {
     res.status(404).json({ error: 'Not found' });

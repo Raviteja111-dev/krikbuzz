@@ -1,6 +1,6 @@
 # Krikbuzz Live — Database Design
 
-Status: **Planned for Phase 2** — no tables or migrations have been applied yet. `database/migrations/` currently contains only `.gitkeep`. This document is the schema contract the Phase 2 migrations and Phase 3 scoring engine will implement.
+Status: **Implemented in Phase 2** — `database/migrations/001_initial_schema.sql` (snapshot: `database/schema.sql`) creates all tables below and `database/seed.sql` seeds the `demo` match. Verified against embedded PostgreSQL (PGlite) in `tests/integration/database.integration.test.js`; application against the real Supabase project is still blocked on credentials. This document remains the schema contract for the Phase 2 migrations and Phase 3 scoring engine.
 
 ## 1. Connection and transaction rules (authoritative overrides #4, #7)
 
@@ -210,6 +210,7 @@ Any failure rolls back: `last_seq` does not advance, no ball row exists, no even
 
 ## 5. Migrations and seeding
 
-- Versioned SQL migrations will live in `database/migrations/NNN_description.sql` and be applied by a backend script using `pg` against `DATABASE_URL` (idempotent tracking table `schema_migrations`).
-- `database/seed.sql` will create/repair the `demo` match with squads and initial game/innings if missing.
-- Admin seeding is separate: `npm run seed:admin` uses the Supabase admin client to create/locate the Auth user and upsert the `profiles` row with role `admin` (idempotent, never logs secrets).
+- Versioned SQL migrations live in `database/migrations/NNN_description.sql` and are applied by `npm run db:migrate` (`server/src/scripts/migrate.js` → `runMigrations`) using `pg` against `DATABASE_URL`. Applied files are tracked in `schema_migrations` and each file runs inside a transaction.
+- `database/seed.sql` is applied idempotently by `npm run db:seed` (`server/src/scripts/seed.js` → `runSeed`). It creates/repairs the `demo` match with 11-player squads and initial game/innings only when missing; it never resets live state or `last_seq`.
+- Profiles reference `auth.users(id)` on delete cascade. In plain PostgreSQL test databases (including PGlite) an `auth.users` stub table must exist before migrating; Supabase provides the real table.
+- Admin seeding is separate: `npm run seed:admin` (`server/src/scripts/seedAdmin.js` → `adminSeed.service.js`) validates `ADMIN_EMAIL`/`ADMIN_PASSWORD`, uses the Supabase admin client to locate or create the Auth user, and upserts the `profiles` row with role `admin`. It is idempotent, preserves an existing non-empty profile name, paginates `listUsers`, redacts secrets from errors and never prints the password or service-role key.

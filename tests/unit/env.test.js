@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv } from '../../server/src/config/env.js';
+import {
+  assertRuntimeConfig,
+  parseEnv,
+  REQUIRED_RUNTIME_VARS,
+} from '../../server/src/config/env.js';
 
 describe('parseEnv', () => {
   it('applies Phase 1 defaults including the 2500 ms simulator interval', () => {
@@ -61,5 +65,68 @@ describe('parseEnv', () => {
 
     expect('CRICKET_API_KEY' in config).toBe(false);
     expect('CRICKET_API_BASE' in config).toBe(false);
+  });
+
+  it('applies Phase 2 database defaults', () => {
+    const config = parseEnv({});
+
+    expect(config.DATABASE_URL).toBeUndefined();
+    expect(config.DATABASE_SSL).toBe('auto');
+    expect(config.DB_POOL_MAX).toBe(10);
+    expect(config.DB_IDLE_TIMEOUT_MS).toBe(30000);
+    expect(config.DB_CONNECTION_TIMEOUT_MS).toBe(10000);
+    expect(config.SUPABASE_URL).toBeUndefined();
+    expect(config.SUPABASE_ANON_KEY).toBeUndefined();
+    expect(config.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
+  });
+
+  it('accepts session-pooler or direct Postgres URLs', () => {
+    const pooled = parseEnv({
+      DATABASE_URL: 'postgresql://postgres.ref:secret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres',
+    });
+    const direct = parseEnv({
+      DATABASE_URL: 'postgres://postgres:secret@db.ref.supabase.co:5432/postgres?sslmode=require',
+    });
+
+    expect(pooled.DATABASE_URL).toContain(':5432/');
+    expect(direct.DATABASE_URL).toContain('db.ref.supabase.co');
+  });
+
+  it('rejects Supabase transaction pooling on port 6543', () => {
+    expect(() =>
+      parseEnv({
+        DATABASE_URL: 'postgresql://postgres.ref:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres',
+      }),
+    ).toThrow(/6543/);
+  });
+
+  it('rejects malformed database URLs and unsupported SSL modes', () => {
+    expect(() => parseEnv({ DATABASE_URL: 'mysql://user:pass@localhost/db' })).toThrow(/DATABASE_URL/);
+    expect(() => parseEnv({ DATABASE_URL: 'not-a-url' })).toThrow(/DATABASE_URL/);
+    expect(() => parseEnv({ DATABASE_SSL: 'sometimes' })).toThrow(/DATABASE_SSL/);
+  });
+
+  it('assertRuntimeConfig reports every missing runtime variable without leaking values', () => {
+    const config = parseEnv({});
+
+    expect(REQUIRED_RUNTIME_VARS).toEqual([
+      'DATABASE_URL',
+      'SUPABASE_URL',
+      'SUPABASE_ANON_KEY',
+      'SUPABASE_SERVICE_ROLE_KEY',
+    ]);
+    expect(() => assertRuntimeConfig(config)).toThrow(/DATABASE_URL/);
+    expect(() => assertRuntimeConfig(config)).toThrow(/SUPABASE_SERVICE_ROLE_KEY/);
+  });
+
+  it('assertRuntimeConfig returns the config when all runtime variables exist', () => {
+    const config = parseEnv({
+      DATABASE_URL: 'postgresql://postgres:secret@db.ref.supabase.co:5432/postgres',
+      SUPABASE_URL: 'https://project-ref.supabase.co',
+      SUPABASE_ANON_KEY: 'anon-key-value',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-value',
+    });
+
+    expect(assertRuntimeConfig(config)).toBe(config);
   });
 });

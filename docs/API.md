@@ -27,7 +27,7 @@ GET /api/health
 
 ## 2. Authentication
 
-### `POST /api/auth/signup` — Planned (Phase 2)
+### `POST /api/auth/signup` — Implemented (Phase 2)
 
 Public. Creates a Supabase Auth user (email pre-confirmed for this competition build), a `profiles` row with role `fan`, signs in, and returns an access token.
 
@@ -48,13 +48,13 @@ Response `201`:
 
 Validation/errors:
 
-- `400` — missing/invalid email, weak password, missing name (`{ "error": "..." }`).
+- `400` — missing/invalid email, weak password, missing name (`{ "error": "..." }`). Name: 2–60 characters after trimming; password: 8–72 characters; email is trimmed and lowercased.
 - `409` — email already registered.
 - `429` — Supabase auth rate limit.
 - `500` — partial failure creating profile after auth user creation; reported clearly, safe recovery, never silently duplicates accounts.
 - The request never accepts a `role`; role is always `fan`. Admin is assigned only by `npm run seed:admin`.
 
-### `POST /api/auth/login` — Planned (Phase 2)
+### `POST /api/auth/login` — Implemented (Phase 2)
 
 Public.
 
@@ -73,9 +73,23 @@ Response `200`:
 }
 ```
 
-Errors: `400` validation, `401` invalid credentials, `429` rate limit, `503` auth provider unavailable.
+Errors: `400` validation, `401` invalid credentials, `403` unconfirmed email, `429` rate limit, `503` auth provider unavailable.
 
-### Token verification — Planned (Phase 2)
+### `GET /api/auth/me` — Implemented (Phase 2, convenience)
+
+Requires `Authorization: Bearer <token>`. Re-verifies the token with Supabase and returns the trusted profile from `profiles`. Used by the frontend to validate a persisted session on load.
+
+Response `200`:
+
+```json
+{
+  "user": { "id": "uuid", "name": "Cricket Fan", "email": "fan@example.com", "role": "fan" }
+}
+```
+
+Errors: `401` missing/invalid/expired token, `403` auth user has no trusted profile, `503` auth provider or database unavailable.
+
+### Token verification — Implemented (Phase 2)
 
 Protected routes require `Authorization: Bearer <token>`. The backend verifies the token with Supabase Auth, then reads `role` from the trusted `profiles` table. Roles in request bodies, query strings, local storage or user metadata are ignored.
 

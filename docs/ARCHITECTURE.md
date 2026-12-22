@@ -37,7 +37,7 @@ This document separates what is **implemented now** from what is **designed for 
                                         └────────────────┘
 ```
 
-Phase 1 implements the single-service skeleton: Express serves the built React SPA, `/api/health`, and the `/ws` WebSocket foundation from the same HTTP server. The database, auth, simulator, scoring engine, predictions, chat and AI modules are designed below and arrive in Phases 2–8.
+Phase 1 implements the single-service skeleton: Express serves the built React SPA, `/api/health`, and the `/ws` WebSocket foundation from the same HTTP server. Phase 2 adds the PostgreSQL schema/migrations, `pg` pool and transaction helper, Supabase Auth signup/login/token verification, DB-backed fan/admin roles, admin seed script and auth UI. The simulator, scoring engine, predictions, chat and AI modules are designed below and arrive in Phases 3–8.
 
 ## 2. Runtime topology
 
@@ -48,21 +48,36 @@ Phase 1 implements the single-service skeleton: Express serves the built React S
   - Static files from `client/dist` with immutable caching for `/assets/*` and `no-cache` for `index.html`.
   - SPA fallback for `GET` requests that are not `/api*` or `/ws`. Hashed assets and fallback are only served when `client/dist/index.html` exists.
 - **Development:** Vite on port 5173 proxies `/api` and `/ws` (WebSocket proxy enabled) to Express on port 3000, so the frontend always uses relative same-origin URLs. No localhost URL is hardcoded in production code.
-- **Graceful shutdown:** on `SIGINT`/`SIGTERM` the server closes WebSocket clients (code 1001), stops accepting connections, and exits. Database/simulator cleanup hooks will be registered here when added.
+- **Graceful shutdown:** on `SIGINT`/`SIGTERM` the server closes WebSocket clients (code 1001), stops accepting connections, ends the `pg` pool and exits. Simulator cleanup hooks will be registered here when added.
 
 ### Current server module map
 
 ```text
 server/src/
-  app.js                     createApp({config, logger, staticDir}) — security headers, JSON parsing, request logging, API router, static/SPA, error handling
-  server.js                  process entrypoint, HTTP + WS wiring, graceful shutdown
-  config/env.js              Zod-validated environment (defaults, coercion, hard failures)
+  app.js                     createApp({config, logger, staticDir, authService}) — security headers, JSON parsing, request logging, API router, static/SPA, error handling
+  server.js                  process entrypoint, runtime creation, HTTP + WS wiring, graceful shutdown (closes DB pool)
+  runtime.js                 asserts required runtime env; builds pool, Supabase clients, profiles repo, auth service
+  config/env.js              Zod-validated environment (defaults, coercion, hard failures, port 6543 rejection)
+  config/supabase.js         backend-only admin (service role) and anon Supabase clients
+  db/pool.js                 pg.Pool config, SSL modes, pool/timeouts
+  db/transaction.js          withTransaction(): BEGIN/COMMIT/ROLLBACK + guaranteed release
+  db/migrate.js              schema_migrations runner for database/migrations/*.sql
+  db/seed.js                 idempotent demo seed runner
+  db/execute.js              multi-statement SQL helper (pg and PGlite-compatible)
+  repositories/profiles.repository.js  profiles CRUD, fan ensure, admin upsert
+  services/auth.service.js   signup/login/getUserFromToken, role always read from profiles
+  services/adminSeed.service.js  idempotent admin seeding via Supabase admin client
+  middleware/auth.js         authenticate, requireFan, requireAdmin
+  middleware/rateLimit.js    in-memory per-IP auth rate limiters
   middleware/errorHandler.js JSON parse/size errors, safe 4xx messages, generic 5xx
-  routes/index.js            mounts /api/health, JSON 404 for unknown /api routes
+  scripts/                   migrate.js, seed.js, seedAdmin.js CLIs
+  routes/index.js            mounts /api/health, /api/auth, JSON 404 for unknown /api routes
   routes/health.routes.js    GET /api/health -> { status: "ok" }
+  routes/auth.routes.js      POST /api/auth/signup, POST /api/auth/login, GET /api/auth/me
   websocket/index.js         /ws upgrade validation, connection lifecycle, heartbeat, ping/pong, close
   websocket/hub.js           MatchHub: per-match client registry + broadcast()
   utils/logger.js            structured JSON logger with secret-key redaction
+  utils/redact.js            secret-value redaction for CLI error output
 ```
 
 ### Current client module map
@@ -70,12 +85,15 @@ server/src/
 ```text
 client/src/
   main.jsx                   React root
-  App.jsx                    BrowserRouter + routes (home, not-found)
-  components/common/         Layout, Header, Footer, ApiStatusBadge
+  App.jsx                    BrowserRouter + AuthProvider + routes (home, login, signup, not-found)
+  context/AuthContext.jsx    session persistence (localStorage) + /api/auth/me re-verification
+  components/common/         Layout, Header (auth-aware), Footer, ApiStatusBadge
+  components/auth/           AuthField
   components/home/           Hero, MatchCentreSection (honest empty state), FeatureGrid, ServiceStatus
   hooks/useApiHealth.js      fetch /api/health with loading/online/offline state + retry + 30 s poll
-  pages/                     HomePage, NotFoundPage
+  pages/                     HomePage, LoginPage, SignupPage, NotFoundPage
   services/api.js            apiRequest(), ApiError, getHealth()
+  utils/authValidation.js    client-side email/name/password validation
   styles/index.css           Tailwind layers, focus-visible ring, reduced-motion handling, skip link
 ```
 
@@ -218,7 +236,15 @@ Implemented in Phase 1:
 - Structured logger redacts keys that look like passwords, secrets, tokens, API keys or connection strings; stack traces only logged in development.
 - Environment validated at startup with Zod; secrets are never returned to the client and `.env` is gitignored.
 
-Planned for later phases: Supabase token verification via a backend-only admin client, role lookup from `profiles` on every protected request (never from user metadata/body), Zod validation on all inputs, parameterised SQL only, auth/chat/prediction/AI rate limits that do not block 50 WebSocket clients or shared-IP public GETs, fail-closed moderation, and no service-role/database/AI keys in the frontend bundle.
+Implemented in Phase 2:
+
+- Backend-only Supabase admin/anon clients; service-role key never referenced by the frontend.
+- Supabase token verification on every protected request, then role lookup from `profiles` (never from body, query, localStorage or Supabase metadata); missing profiles get 403, absent/invalid tokens 401, unknown roles 403.
+- Public signup always creates role `fan`; the Zod schema strips unknown fields so a submitted `role` is ignored. Admin role is assigned only by the backend seed script.
+- Zod validation on all auth bodies, parameterised SQL only, generic client errors on unexpected 5xx, in-memory per-IP limits on signup/login, and secret-safe logging/CLI output.
+- Auth UI stores the session in localStorage and re-verifies it via `/api/auth/me`, clearing invalid/forbidden sessions.
+
+Planned for later phases: chat/prediction/AI rate limits that do not block 50 WebSocket clients or shared-IP public GETs, fail-closed moderation, and no AI keys in the frontend bundle.
 
 ## 9. Deployment and scale-out
 

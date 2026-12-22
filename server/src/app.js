@@ -15,6 +15,7 @@ export function createApp({
   config = getConfig(),
   logger = defaultLogger,
   staticDir = DEFAULT_STATIC_DIR,
+  authService,
 } = {}) {
   const app = express();
   const isProduction = config.NODE_ENV === 'production';
@@ -64,7 +65,7 @@ export function createApp({
     next();
   });
 
-  app.use('/api', createApiRouter());
+  app.use('/api', createApiRouter({ authService, logger }));
 
   app.all('/ws', (req, res) => {
     res.status(426).json({ error: 'WebSocket upgrade required' });

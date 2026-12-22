@@ -6,14 +6,36 @@ import { z } from 'zod';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV_PATH = path.resolve(__dirname, '../../../.env');
 
-const optionalString = z.preprocess(
-  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-  z.string().min(1).optional(),
-);
+const blankToUndefined = (value) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
-const optionalUrl = z.preprocess(
-  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-  z.string().url().optional(),
+const optionalString = z.preprocess(blankToUndefined, z.string().min(1).optional());
+
+const optionalUrl = z.preprocess(blankToUndefined, z.string().url().optional());
+
+const optionalPostgresUrl = z.preprocess(
+  blankToUndefined,
+  z
+    .string()
+    .min(1)
+    .refine((value) => /^postgres(ql)?:\/\//i.test(value), {
+      message: 'must start with postgres:// or postgresql://',
+    })
+    .refine(
+      (value) => {
+        try {
+          const url = new URL(value);
+          return url.port !== '6543';
+        } catch {
+          return false;
+        }
+      },
+      {
+        message:
+          'port 6543 is transaction pooling, which is not supported; use the Supabase session pooler or direct PostgreSQL connection',
+      },
+    )
+    .optional(),
 );
 
 const booleanString = (defaultValue) =>
@@ -32,7 +54,12 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   CLIENT_ORIGIN: optionalUrl,
-  DATABASE_URL: optionalString,
+  DATABASE_URL: optionalPostgresUrl,
+  DATABASE_SSL: z.enum(['auto', 'require', 'verify', 'disable']).default('auto'),
+  DATABASE_SSL_CA: optionalString,
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
+  DB_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(30000),
+  DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
   SUPABASE_URL: optionalUrl,
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
@@ -50,6 +77,13 @@ export const envSchema = z.object({
   REDIS_URL: optionalString,
 });
 
+export const REQUIRED_RUNTIME_VARS = [
+  'DATABASE_URL',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+];
+
 export function parseEnv(raw = process.env) {
   const result = envSchema.safeParse(raw);
 
@@ -61,6 +95,17 @@ export function parseEnv(raw = process.env) {
   }
 
   return Object.freeze(result.data);
+}
+
+export function assertRuntimeConfig(config) {
+  const missing = REQUIRED_RUNTIME_VARS.filter((key) => !config[key]);
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variables: ${missing.join(', ')}. ` +
+        'Configure the Supabase session pooler or direct PostgreSQL connection and Supabase Auth keys.',
+    );
+  }
+  return config;
 }
 
 let cachedConfig = null;

@@ -1,0 +1,134 @@
+# Krikbuzz Live — Deployment
+
+Last updated: 2026-12-22 (Phase 1)
+
+## 1. Current deployment status
+
+**BLOCKED — no public URL yet.**
+
+The build environment has no hosting provider credentials or CLI:
+
+- Checked environment variables: `RAILWAY_TOKEN`, `RAILWAY_API_TOKEN`, `VERCEL_TOKEN`, `RENDER_API_KEY`, `FLY_API_TOKEN` — all **missing**.
+- Checked CLIs: `railway`, `vercel`, `flyctl`, `render`, `gh`, `docker`, `psql` — none installed.
+- The npm registry and outbound HTTPS are reachable.
+
+The application itself is production-ready locally:
+
+- `npm run build` builds the React SPA into `client/dist`.
+- `npm start` (or `NODE_ENV=production node server/src/server.js`) serves frontend, REST API and WebSocket from one port.
+- `npm run smoke -- <BASE_URL>` passes 6/6 checks in production mode (health, SPA root, SPA fallback, API JSON 404, immutable hashed asset, WebSocket ping/pong).
+
+To unblock deployment, provide an always-on hosting account/token (recommended: Railway) with permission to create a service and set environment variables. No free tier that sleeps or suspends the process is acceptable because the simulator must run continuously.
+
+## 2. Target architecture (single public URL)
+
+```text
+https://<domain>/              React SPA served by Express from client/dist
+https://<domain>/api/health    REST API
+wss://<domain>/ws?matchId=demo&since=0   WebSocket on the same HTTP server
+```
+
+- **One service**, one public URL. Do not deploy the React frontend separately to Vercel or another static host.
+- HTTPS/WSS terminated by the platform; Express serves `client/dist` and SPA fallback for `GET` routes, JSON 404 for unknown `/api/*`, JSON 426 for non-upgrade `/ws`, and rejects invalid WebSocket upgrades with JSON (never SPA HTML).
+- `trust proxy` is enabled in Express so secure headers and client IPs work behind the platform proxy. `Content-Security-Policy` allows same-origin scripts/styles/connections; HSTS is enabled only in production.
+
+Prepared config:
+
+- `railway.json` — Nixpacks builder, build command `npm ci --include=dev && npm run build`, start command `npm start`, health check `/api/health`, restart on failure.
+- `.nvmrc` — Node 22.
+- `scripts/smoke.mjs` — URL-agnostic production verification.
+
+Equivalent settings for any always-on Node host:
+
+| Setting | Value |
+|---|---|
+| Runtime | Node.js 22 (>= 20) |
+| Install | `npm ci` (dev dependencies included at build time) |
+| Build | `npm run build` |
+| Start | `npm start` |
+| Health check path | `/api/health` |
+| WebSocket | Enabled/passthrough on same service (no separate WS service) |
+| Port | Platform `PORT` env var (defaults to 3000) |
+
+Do not set `NODE_ENV=production` in a way that removes client devDependencies before `vite build`; either set it only at runtime or use `npm ci --include=dev && npm run build`.
+
+## 3. Database connection and region matching (authoritative override #4)
+
+- Database: Supabase PostgreSQL, accessed with `pg` (`node-postgres`) `Pool`.
+- **Connection type: Supabase session pooler or direct PostgreSQL connection. Do not use transaction pooling (port 6543).** The engine needs real transactions, `SELECT ... FOR UPDATE` row locks and session-level advisory locks for the simulator single-writer.
+- SSL is enabled according to the selected Supabase endpoint. Keep `DATABASE_URL` only on the backend.
+- Deploy the application in a hosting region geographically close to the **actual Supabase project region**. Check the Supabase dashboard → Project Settings → General → Region before selecting the host region.
+
+| Item | Selected value | Status |
+|---|---|---|
+| Supabase project region | TBD | Project not created yet |
+| Application hosting region | TBD | Choose closest to Supabase region (e.g. Mumbai/Singapore projects → an Asia region if the provider offers it) |
+| DB connection type | Session pooler or direct Postgres (never transaction pooling) | Policy fixed; endpoint chosen in Phase 2 |
+| Public URL | TBD | Blocked on hosting credentials |
+
+This table will be updated with the actual region and endpoint in Phase 2 when the Supabase project and host exist.
+
+## 4. Environment variables
+
+Copy `.env.example` and configure per environment. Never commit `.env`; never expose backend secrets to the frontend bundle.
+
+| Variable | Required from | Notes |
+|---|---|---|
+| `NODE_ENV` | Phase 1 | `production` on the host |
+| `PORT` | Phase 1 | Usually injected by the host |
+| `CLIENT_ORIGIN` | Optional | Same-origin in production; kept for explicit origin configuration if needed |
+| `DATABASE_URL` | Phase 2 | Supabase session pooler or direct Postgres connection string (SSL) |
+| `SUPABASE_URL` | Phase 2 | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Phase 2 | Backend sign-in client; publishable/anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Phase 2 | Backend admin client only (seed script, user creation); never sent to browser |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Phase 2 | Used only by `npm run seed:admin`; never printed |
+| `GROQ_API_KEY`, `GROQ_MODERATION_MODEL` | Phase 6 | Chat moderation only |
+| `GEMINI_API_KEY`, `GEMINI_COMMENTARY_MODEL`, `GEMINI_ASK_MODEL` | Phase 7 | Ball commentary and Ask the Match only |
+| `SIMULATOR_ENABLED=true` | Phase 3 | Demo simulator toggle |
+| `SIMULATOR_INTERVAL_MS=2500` | Phase 3 | Validated range 500–3000 ms; default 2500 ms |
+| `AI_COMMENTARY_ENABLED`, `AI_MODERATION_ENABLED` | Phase 6/7 | Feature toggles |
+| `REDIS_URL` | G1 (optional) | Only if Redis Pub/Sub scale-out is implemented and tested |
+
+`CRICKET_API_KEY` and `CRICKET_API_BASE` are intentionally removed per authoritative override #9.
+
+Secrets are validated at startup with Zod; invalid configuration fails fast with a clear message that never includes secret values. The structured logger redacts keys matching password/secret/token/API-key/connection names.
+
+## 5. Deploy procedure (once credentials exist)
+
+1. Create/select an always-on service (Railway recommended). Link/authenticate using a token available in the environment.
+2. Set environment variables from section 4. Check Supabase project region and pick the closest host region.
+3. Run Phase 2 migrations and `npm run seed:admin` against the production database.
+4. Deploy: build `client/dist` and start the server with `npm start`.
+5. Verify with `node scripts/smoke.mjs https://<public-url>` and record results below.
+6. Run feature checks for completed phases (health, DB, simulator cadence, WebSocket, auth, 50-client load test in Phase 4).
+7. Verify restart behavior: sequence numbers continue, simulator resumes, DB reconnects.
+8. Update `REQUIREMENTS.md` and this document with the public URL and evidence.
+
+### Phase 1 deployment verification log
+
+| Check | Result |
+|---|---|
+| Build | PASS locally — Vite 6.4.6, 2026-12-22 |
+| Local production smoke (6 checks) | PASS — health, SPA root, SPA fallback, API 404, asset cache, WS ping/pong |
+| Public homepage | NOT RUN — blocked on credentials |
+| Public `/api/health` | NOT RUN — blocked |
+| Public WebSocket | NOT RUN — blocked |
+| Simulator alive on public URL | N/A — Phase 3 |
+| 50-client public load test | NOT RUN — Phase 4 |
+
+## 6. Production verification checklist (all phases)
+
+- [ ] Public homepage returns the built React SPA (200, `text/html`).
+- [ ] `/api/health` returns `{ "status": "ok" }`.
+- [ ] Unknown `/api/*` returns JSON 404, not HTML.
+- [ ] Hashed assets use immutable cache headers; `index.html` is `no-cache`.
+- [ ] HTTPS and WSS work on the same host.
+- [ ] WebSocket upgrade succeeds for `/ws?matchId=demo&since=<seq>`; invalid upgrades get JSON errors.
+- [ ] Process stays alive and simulator commits at least one ball every 2.5 s (Phase 3).
+- [ ] DB SSL + session/direct connection works; transactions/row locks/advisory lock behave (Phase 2/3).
+- [ ] Sequence numbers persist across a backend restart (Phase 3).
+- [ ] No backend secrets appear in the client bundle or responses (check built JS).
+- [ ] SPA deep-link refresh works for client routes.
+- [ ] Graceful shutdown and restart recover cleanly.
+- [ ] Public 50-client load test results recorded (Phase 4, authoritative override #10).
+- [ ] Two-instance Redis Pub/Sub verified before claiming G1.

@@ -62,6 +62,8 @@ A requirement is marked `VERIFIED` only when a test or deployment check has actu
 | **Total test suite** | `npm test` | **33/33 tests passed** |
 | Production frontend build | `npm run build` | Vite 6.4.6 build succeeded (`client/dist`: HTML 0.74 kB, CSS 16.21 kB, JS 265.24 kB) |
 | Production smoke test | `node server/src/server.js` (NODE_ENV=production) + `npm run smoke` | 6/6 checks passed: health, SPA root, SPA fallback, API 404, hashed asset caching, WebSocket ping/pong |
+| Dev proxy (`/api` and `/ws`) | Express on :3000 + Vite on :5173 | PASS: `http://localhost:5173/api/health` → `{"status":"ok"}`; `ws://localhost:5173/ws?matchId=demo&since=0` + ping → `{"type":"pong"}` |
+| Git commit | `git log --oneline -1` | `2688193 chore: phase 1 foundation with Express API, WebSocket hub and React shell` |
 | Initial public deployment | — | BLOCKED: no hosting credentials available in environment |
 
 ---

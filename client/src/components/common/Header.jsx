@@ -7,7 +7,7 @@ export default function Header({ health }) {
   const { user, status, logout } = useAuth();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-night-950/85 backdrop-blur">
+    <header className="glass sticky top-0 z-40 border-b border-white/10">
       <div className="container-page flex h-16 items-center justify-between gap-3">
         <Link
           to="/"
@@ -18,7 +18,9 @@ export default function Header({ health }) {
             <Radio className="h-5 w-5" aria-hidden="true" />
           </span>
           <span className="flex items-baseline gap-1.5">
-            <span className="text-lg font-bold tracking-tight text-white">Krikbuzz</span>
+            <span className="font-display text-xl font-bold uppercase tracking-wide text-white">
+              Krikbuzz
+            </span>
             <span className="rounded-md bg-pitch-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-pitch-300 ring-1 ring-inset ring-pitch-500/30">
               Live
             </span>

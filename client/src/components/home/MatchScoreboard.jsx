@@ -1,41 +1,17 @@
-import { Activity, CircleDot, Radio } from 'lucide-react';
-import { formatDeliveryPosition } from '../../utils/format.js';
+import { Activity, CircleDot, Radio, Target, TrendingUp } from 'lucide-react';
+import { formatChaseEquation, formatDeliveryPosition, formatMatchStatus, formatMatchResult } from '../../utils/format.js';
+import { ballChipClass, ballChipLabel } from '../../utils/ballDisplay.js';
 
 function formatNumber(value, digits = 2) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toFixed(digits) : (0).toFixed(digits);
 }
 
-function ballChipLabel(ball) {
-  if (ball.is_wicket) return 'W';
-  if (ball.extra_type === 'wide') return ball.extra_runs > 1 ? `${ball.extra_runs}wd` : 'wd';
-  if (ball.extra_type === 'no_ball') return ball.extra_runs > 1 ? `${ball.extra_runs}nb` : 'nb';
-  if (ball.extra_type === 'bye') return `${ball.extra_runs}b`;
-  if (ball.extra_type === 'leg_bye') return `${ball.extra_runs}lb`;
-  return String(ball.batter_runs ?? ball.runs ?? 0);
-}
-
-function ballChipClass(ball) {
-  if (ball.is_wicket) {
-    return 'border-rose-500/40 bg-rose-500/15 text-rose-200';
-  }
-  if (ball.extra_type) {
-    return 'border-amber-400/30 bg-amber-400/10 text-amber-200';
-  }
-  if ((ball.batter_runs ?? ball.runs ?? 0) >= 4) {
-    return 'border-pitch-400/40 bg-pitch-400/15 text-pitch-200';
-  }
-  if ((ball.batter_runs ?? ball.runs ?? 0) === 0) {
-    return 'border-white/10 bg-white/5 text-slate-400';
-  }
-  return 'border-sky-400/25 bg-sky-400/10 text-sky-100';
-}
-
 function PlayerTable({ title, rows, emptyLabel, columns, renderRow }) {
   return (
-    <div>
+    <div className="min-w-0">
       <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">{title}</h4>
-      <div className="mt-2 overflow-x-auto rounded-xl border border-white/10">
+      <div className="mt-2 overflow-x-auto rounded-xl border border-white/10 bg-white/[0.015]">
         <table aria-label={title} className="w-full min-w-[22rem] text-left text-sm">
           <thead className="bg-white/[0.03] text-xs uppercase tracking-wide text-slate-500">
             <tr>
@@ -73,14 +49,20 @@ export default function MatchScoreboard({ match }) {
   const bowlers = match.bowlers ?? scorecard.bowlers ?? [];
   const recentBalls = match.recent_balls ?? [];
   const isLive = match.status === 'live';
+  const chase = match.chase ?? null;
+  const result = formatMatchResult(match);
 
   return (
     <article
       aria-labelledby={`match-${match.id}-title`}
-      className="card mt-6 overflow-hidden"
+      className="card-elevated mt-6 overflow-hidden"
       data-testid={`match-${match.id}`}
     >
-      <div className="border-b border-white/10 bg-white/[0.02] p-5 sm:p-6">
+      <div className="relative border-b border-white/10 bg-card-spot p-5 sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-pitch-400/60 to-transparent"
+        />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
@@ -88,61 +70,126 @@ export default function MatchScoreboard({ match }) {
                 className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] ${
                   isLive
                     ? 'bg-pitch-500/15 text-pitch-300'
-                    : 'bg-white/10 text-slate-300'
+                    : match.status === 'upcoming'
+                      ? 'bg-signal-cyan/10 text-signal-cyan'
+                      : 'bg-white/10 text-slate-300'
                 }`}
               >
                 {isLive ? (
                   <span className="h-1.5 w-1.5 rounded-full bg-pitch-400 animate-pulse-dot" aria-hidden="true" />
                 ) : null}
-                {isLive ? 'Live' : match.status}
+                {formatMatchStatus(match.status)}
               </span>
               Game {match.current_game_no ?? match.game_no ?? 1} · Innings{' '}
               {match.current_innings ?? 1}
             </p>
-            <h3 id={`match-${match.id}-title`} className="mt-2 text-lg font-bold tracking-tight text-white sm:text-xl">
+            <h3
+              id={`match-${match.id}-title`}
+              className="mt-2 font-display text-2xl font-bold uppercase leading-none tracking-wide text-white sm:text-3xl"
+            >
               {match.name}
             </h3>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-2 text-sm text-slate-400">
               {match.batting_team} batting · {match.bowling_team} bowling
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-400/10 px-3 py-1 text-xs text-amber-200">
+            <span className="badge-sim border-amber-400/25 bg-amber-400/10 text-amber-200">
               Simulated demo data
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
+            <span className="badge">
               <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
               <code className="text-slate-400">{match.id}</code>
             </span>
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div className="mt-6 grid gap-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:items-end">
           <div>
-            <p className="text-xs uppercase tracking-wide text-slate-500">{match.batting_team}</p>
+            <p className="eyebrow">{match.batting_team}</p>
             <p
               aria-label={`${match.batting_team} ${scorecard.runs ?? 0}/${scorecard.wickets ?? 0}`}
-              className="mt-1 text-4xl font-extrabold tracking-tight text-white"
+              className="score-display mt-2 text-glow"
             >
               {scorecard.runs ?? 0}
-              <span className="text-2xl font-semibold text-slate-400">/{scorecard.wickets ?? 0}</span>
+              <span className="text-[0.55em] font-semibold text-slate-400">
+                /{scorecard.wickets ?? 0}
+              </span>
+            </p>
+            <p className="mt-2 text-sm text-slate-400">
+              {scorecard.overs ?? '0.0'} overs
+              {match.status === 'upcoming' ? ' · Yet to begin' : ''}
             </p>
           </div>
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Overs</dt>
-              <dd className="mt-0.5 font-semibold text-slate-100">{scorecard.overs ?? '0.0'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Run rate</dt>
-              <dd className="mt-0.5 font-semibold text-slate-100">{formatNumber(scorecard.run_rate)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Legal balls</dt>
-              <dd className="mt-0.5 font-semibold text-slate-100">{scorecard.legal_balls ?? 0}</dd>
-            </div>
-          </dl>
+
+          <div className="space-y-3">
+            <dl className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="stat-tile px-3 py-2.5">
+                <dt className="text-[10px] uppercase tracking-broadcast text-slate-500">Overs</dt>
+                <dd className="metric mt-1 text-base text-white">{scorecard.overs ?? '0.0'}</dd>
+              </div>
+              <div className="stat-tile px-3 py-2.5">
+                <dt className="text-[10px] uppercase tracking-broadcast text-slate-500">Run rate</dt>
+                <dd className="metric mt-1 text-base text-white">
+                  {formatNumber(scorecard.run_rate)}
+                </dd>
+              </div>
+              <div className="stat-tile px-3 py-2.5">
+                <dt className="text-[10px] uppercase tracking-broadcast text-slate-500">Balls</dt>
+                <dd className="metric mt-1 text-base text-white">{scorecard.legal_balls ?? 0}</dd>
+              </div>
+            </dl>
+
+            {chase ? (
+              <div className="rounded-xl border border-signal-cyan/20 bg-signal-cyan/[0.06] px-3.5 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-signal-cyan">
+                    <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isLive ? 'Chase' : 'Result'}
+                  </p>
+                  <span className="metric text-xs text-slate-300">Target {chase.target}</span>
+                </div>
+                {isLive ? (
+                  <p className="mt-1.5 text-sm font-medium text-slate-100">
+                    {formatChaseEquation(chase)}
+                    <span className="ml-2 inline-flex items-center gap-1 text-xs text-slate-400">
+                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                      RRR {formatNumber(chase.required_run_rate)}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-sm font-medium text-slate-100">
+                    {result ?? formatChaseEquation(chase)}
+                  </p>
+                )}
+              </div>
+            ) : result ? (
+              <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-sm font-medium text-slate-100">
+                {result}
+              </p>
+            ) : null}
+          </div>
         </div>
+
+        {match.striker || match.non_striker || match.current_bowler ? (
+          <div className="mt-5 flex flex-wrap gap-2 text-xs">
+            {match.striker ? (
+              <span className="badge border-pitch-400/20 bg-pitch-500/[0.08] text-pitch-100">
+                <span className="text-slate-500">Striker</span> {match.striker}
+              </span>
+            ) : null}
+            {match.non_striker ? (
+              <span className="badge">
+                <span className="text-slate-500">Non-striker</span> {match.non_striker}
+              </span>
+            ) : null}
+            {match.current_bowler ? (
+              <span className="badge">
+                <span className="text-slate-500">Bowling</span> {match.current_bowler}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="space-y-6 p-5 sm:p-6">
@@ -160,7 +207,7 @@ export default function MatchScoreboard({ match }) {
               {recentBalls.map((ball) => (
                 <li
                   key={ball.seq}
-                  className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 text-xs font-bold ${ballChipClass(ball)}`}
+                  className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 font-mono text-xs font-bold ${ballChipClass(ball)}`}
                   title={`${formatDeliveryPosition(
                     ball.innings ?? match.current_innings ?? 1,
                     ball.over,
@@ -199,7 +246,7 @@ export default function MatchScoreboard({ match }) {
                 <td className="px-3 py-2 text-right">{batter.balls}</td>
                 <td className="px-3 py-2 text-right">{batter.fours}</td>
                 <td className="px-3 py-2 text-right">{batter.sixes}</td>
-                <td className="px-3 py-2 text-right">{formatNumber(batter.strike_rate)}</td>
+                <td className="px-3 py-2 text-right font-mono">{formatNumber(batter.strike_rate)}</td>
               </>
             )}
           />
@@ -218,10 +265,10 @@ export default function MatchScoreboard({ match }) {
             renderRow={(bowler) => (
               <>
                 <td className="px-3 py-2 font-medium text-white">{bowler.name}</td>
-                <td className="px-3 py-2 text-right">{bowler.overs}</td>
+                <td className="px-3 py-2 text-right font-mono">{bowler.overs}</td>
                 <td className="px-3 py-2 text-right">{bowler.runs}</td>
                 <td className="px-3 py-2 text-right font-semibold">{bowler.wickets}</td>
-                <td className="px-3 py-2 text-right">{formatNumber(bowler.economy)}</td>
+                <td className="px-3 py-2 text-right font-mono">{formatNumber(bowler.economy)}</td>
               </>
             )}
           />

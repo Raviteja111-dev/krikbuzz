@@ -1,6 +1,6 @@
 import { useOutletContext } from 'react-router-dom';
 import Hero from '../components/home/Hero.jsx';
-import MatchCentreSection from '../components/home/MatchCentreSection.jsx';
+import MatchHubSection from '../components/home/MatchHubSection.jsx';
 import FeatureGrid from '../components/home/FeatureGrid.jsx';
 import ServiceStatus from '../components/home/ServiceStatus.jsx';
 
@@ -10,7 +10,7 @@ export default function HomePage() {
   return (
     <>
       <Hero />
-      <MatchCentreSection />
+      <MatchHubSection />
       <FeatureGrid />
       <ServiceStatus health={health} />
     </>

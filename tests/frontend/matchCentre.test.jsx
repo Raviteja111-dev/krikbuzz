@@ -132,7 +132,7 @@ function installFetch({ matchesResult } = {}) {
 
 describe('match centre scoreboard', () => {
   beforeEach(() => {
-    window.history.pushState({}, '', '/');
+    window.history.pushState({}, '', '/match/demo');
   });
 
   afterEach(() => {

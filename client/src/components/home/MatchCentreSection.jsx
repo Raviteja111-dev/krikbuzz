@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CircleDot, Radio, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { useMatches } from '../../hooks/useMatches.js';
 import { useMatchSocket } from '../../hooks/useMatchSocket.js';
@@ -18,6 +19,32 @@ function mergeFeedEvent(previous, event) {
   return next.slice(-MAX_FEED_EVENTS);
 }
 
+function initialFeedEvents(match) {
+  if (!Array.isArray(match?.recent_balls)) return [];
+  return match.recent_balls
+    .map((ball) => ({
+      type: 'ball',
+      seq: ball.seq,
+      matchId: match.id,
+      game_no: ball.game_no,
+      innings: ball.innings,
+      over: ball.over,
+      ball: ball.ball,
+      batter: ball.batter,
+      bowler: ball.bowler,
+      runs: ball.runs ?? ball.total_runs ?? 0,
+      batter_runs: ball.batter_runs ?? 0,
+      extras: ball.extra_runs ?? 0,
+      extra_type: ball.extra_type ?? null,
+      total_runs: ball.total_runs ?? ball.runs ?? 0,
+      wicket: Boolean(ball.is_wicket),
+      wicket_type: ball.wicket_type ?? null,
+      commentary: ball.commentary ?? '',
+      created_at: ball.created_at,
+    }))
+    .slice(-MAX_FEED_EVENTS);
+}
+
 function MatchCentreMatch({
   match,
   refresh,
@@ -25,7 +52,7 @@ function MatchCentreMatch({
   reconnectBaseMs,
   reconnectMaxMs,
 }) {
-  const [feedEvents, setFeedEvents] = useState([]);
+  const [feedEvents, setFeedEvents] = useState(() => initialFeedEvents(match));
   const [commentaryBySeq, setCommentaryBySeq] = useState({});
   const [chatMessages, setChatMessages] = useState([]);
   const [leaderboard, setLeaderboard] = useState(null);
@@ -107,63 +134,69 @@ function MatchCentreMatch({
         </div>
       ) : null}
       <MatchScoreboard match={match} />
-      <LiveBallFeed {...liveFeedProps} />
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-4">
+          <LiveBallFeed {...liveFeedProps} />
+          <ChatPanel
+            matchId={match.id}
+            lastSeq={match.last_seq ?? 0}
+            liveMessages={chatMessages}
+          />
+        </div>
+        <div className="min-w-0 space-y-4">
+          <PredictionPanel matchId={match.id} lastSeq={match.last_seq ?? 0} />
+          <LeaderboardPanel
+            matchId={match.id}
+            lastSeq={match.last_seq ?? 0}
+            liveLeaderboard={leaderboard}
+          />
+          <AskPanel matchId={match.id} />
+        </div>
+      </div>
       <InningsSummaryPanel
         matchId={match.id}
         lastSeq={match.last_seq ?? 0}
         liveSummaries={inningsSummaries}
       />
-      <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
-        <PredictionPanel matchId={match.id} lastSeq={match.last_seq ?? 0} />
-        <LeaderboardPanel
-          matchId={match.id}
-          lastSeq={match.last_seq ?? 0}
-          liveLeaderboard={leaderboard}
-        />
-      </div>
-      <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
-        <ChatPanel
-          matchId={match.id}
-          lastSeq={match.last_seq ?? 0}
-          liveMessages={chatMessages}
-        />
-        <AskPanel matchId={match.id} />
-      </div>
     </div>
   );
 }
 
 export default function MatchCentreSection({
+  matchId,
   createSocket,
   reconnectBaseMs,
   reconnectMaxMs,
+  eyebrow = 'Match centre',
+  title = 'Live matches',
 } = {}) {
   const { status, matches, error, stale, offline, retry, refresh } = useMatches();
+  const visibleMatches = matchId ? matches.filter((match) => match.id === matchId) : matches;
+  const notFound = status === 'ready' && Boolean(matchId) && visibleMatches.length === 0;
+  const sectionId = matchId ? 'match-detail' : 'match-centre';
+  const headingId = `${sectionId}-heading`;
 
   return (
     <section
-      id="match-centre"
-      aria-labelledby="match-centre-heading"
-      className="container-page scroll-mt-20 py-12 sm:py-16"
+      id={sectionId}
+      aria-labelledby={headingId}
+      className="container-page scroll-mt-20 py-8 sm:py-12"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pitch-400">
-            Match centre
-          </p>
-          <h2
-            id="match-centre-heading"
-            className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl"
-          >
-            Live matches
+          <p className="eyebrow">{eyebrow}</p>
+          <h2 id={headingId} className="section-title mt-2">
+            {title}
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
-            <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
-            Simulated demo data
-          </span>
-        </div>
+        {!matchId ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="badge-sim">
+              <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
+              Simulated demo data
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {status === 'loading' ? <MatchScoreboardPlaceholder /> : null}
@@ -177,11 +210,7 @@ export default function MatchCentreSection({
                 {error || 'The live scorecard could not be loaded right now.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={retry}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-pitch-500/40 hover:bg-white/10"
-            >
+            <button type="button" onClick={retry} className="btn-secondary shrink-0">
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Retry
             </button>
@@ -189,7 +218,7 @@ export default function MatchCentreSection({
         </div>
       ) : null}
 
-      {status === 'ready' && matches.length === 0 ? (
+      {status === 'ready' && !matchId && matches.length === 0 ? (
         <div className="card mt-6 p-6 sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pitch-500/10 text-pitch-400 ring-1 ring-inset ring-pitch-500/20">
@@ -207,8 +236,23 @@ export default function MatchCentreSection({
         </div>
       ) : null}
 
-      {status === 'ready' && matches.length > 0
-        ? matches.map((match) => (
+      {notFound ? (
+        <div className="card mt-6 p-6 sm:p-8" role="alert">
+          <h3 className="font-display text-2xl font-bold uppercase tracking-wide text-white">
+            Match not found
+          </h3>
+          <p className="mt-2 max-w-2xl text-sm text-slate-400">
+            No match with id <code className="rounded bg-white/5 px-1.5 py-0.5 text-slate-200">{matchId}</code>{' '}
+            is on the air right now.
+          </p>
+          <Link to="/#match-centre" className="btn-secondary mt-4">
+            Browse all matches
+          </Link>
+        </div>
+      ) : null}
+
+      {status === 'ready' && visibleMatches.length > 0
+        ? visibleMatches.map((match) => (
             <MatchCentreMatch
               key={match.id}
               match={match}

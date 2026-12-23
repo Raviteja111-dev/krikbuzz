@@ -11,7 +11,7 @@ function deliveryLabel(event, commentary) {
 
 export default function LiveBallFeed({ events, commentaryBySeq }) {
   if (!Array.isArray(events) || events.length === 0) return null;
-  const visible = events.slice(-8);
+  const visible = events.slice(-8).reverse();
 
   return (
     <div className="card mt-4 p-4 sm:p-5">
@@ -19,7 +19,7 @@ export default function LiveBallFeed({ events, commentaryBySeq }) {
         <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-pitch-300">
           Ball-by-ball
         </h3>
-        <span className="text-xs text-slate-500">Live feed</span>
+        <span className="text-xs text-slate-500">Newest first</span>
       </div>
       <ol aria-label="Live ball feed" className="mt-3 space-y-2">
         {visible.map((event) => {

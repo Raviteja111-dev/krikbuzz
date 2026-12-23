@@ -1,42 +1,12 @@
-import { Component, Suspense, lazy, useEffect, useState } from 'react';
-import { hasWebGLSupport, prefersReducedMotion } from './introSupport.js';
+import { Suspense, lazy } from 'react';
+import SceneBoundary from './SceneBoundary.jsx';
+import { useSceneSupport } from './useSceneSupport.js';
 import IntroStill from './IntroStill.jsx';
 
 const StadiumScene = lazy(() => import('./StadiumScene.jsx'));
 
-class SceneErrorBoundary extends Component {
-  constructor(props) {
-    super(props);
-    this.state = { failed: false };
-  }
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  render() {
-    if (this.state.failed) return this.props.fallback;
-    return this.props.children;
-  }
-}
-
 export default function CinematicIntro() {
-  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
-  const [webgl, setWebgl] = useState(hasWebGLSupport);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = (event) => setReducedMotion(event.matches);
-    setReducedMotion(query.matches);
-    if (typeof query.addEventListener === 'function') {
-      query.addEventListener('change', update);
-      return () => query.removeEventListener('change', update);
-    }
-    return undefined;
-  }, []);
-
-  const interactive = webgl && !reducedMotion;
+  const { interactive } = useSceneSupport();
   const label = interactive
     ? 'Animated 3D cricket stadium under floodlights'
     : 'Stylised cricket stadium under floodlights';
@@ -51,11 +21,11 @@ export default function CinematicIntro() {
     >
       <div className="absolute inset-0" aria-hidden="true">
         {interactive ? (
-          <SceneErrorBoundary fallback={<IntroStill />}>
+          <SceneBoundary fallback={<IntroStill />}>
             <Suspense fallback={<IntroStill />}>
               <StadiumScene />
             </Suspense>
-          </SceneErrorBoundary>
+          </SceneBoundary>
         ) : (
           <IntroStill />
         )}

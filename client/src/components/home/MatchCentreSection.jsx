@@ -10,6 +10,7 @@ import LeaderboardPanel from './LeaderboardPanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
 import AskPanel from './AskPanel.jsx';
 import InningsSummaryPanel from './InningsSummaryPanel.jsx';
+import Match3DView from '../match/Match3DView.jsx';
 
 const MAX_FEED_EVENTS = 60;
 
@@ -51,6 +52,7 @@ function MatchCentreMatch({
   createSocket,
   reconnectBaseMs,
   reconnectMaxMs,
+  show3D = false,
 }) {
   const [feedEvents, setFeedEvents] = useState(() => initialFeedEvents(match));
   const [commentaryBySeq, setCommentaryBySeq] = useState({});
@@ -134,6 +136,9 @@ function MatchCentreMatch({
         </div>
       ) : null}
       <MatchScoreboard match={match} />
+      {show3D && match.status !== 'upcoming' ? (
+        <Match3DView match={match} events={feedEvents} />
+      ) : null}
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 space-y-4">
           <LiveBallFeed {...liveFeedProps} />
@@ -260,6 +265,7 @@ export default function MatchCentreSection({
               createSocket={createSocket}
               reconnectBaseMs={reconnectBaseMs}
               reconnectMaxMs={reconnectMaxMs}
+              show3D={Boolean(matchId)}
             />
           ))
         : null}

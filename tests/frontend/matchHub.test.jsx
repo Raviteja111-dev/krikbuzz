@@ -228,7 +228,9 @@ describe('multi-match home hub and match page', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByText('Chase')).toBeInTheDocument();
-    expect(screen.getByText('Kabir Chopra')).toBeInTheDocument();
+    expect(screen.getAllByText('Kabir Chopra').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('match-3d-view')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Pitch view' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /all matches/i })).toHaveAttribute(
       'href',
       '/#match-centre',

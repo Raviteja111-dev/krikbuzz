@@ -212,3 +212,70 @@ describe('WebSocket foundation', () => {
     });
   });
 });
+
+describe('WebSocket external match subscriptions', () => {
+  let server;
+  let wsHandle;
+  let port;
+  const externalId = '11111111-1111-4111-8111-111111111111';
+
+  beforeAll(async () => {
+    const app = createApp({
+      config: parseEnv({ NODE_ENV: 'test' }),
+      logger: silentLogger,
+      staticDir: '/nonexistent-krikbuzz-static-dir-for-external-ws-test',
+    });
+    server = http.createServer(app);
+    wsHandle = attachWebSocketServer(server, {
+      logger: silentLogger,
+      heartbeatIntervalMs: 60_000,
+      matchesRepository: {
+        findMatch: async () => null,
+        listRawBallsSince: async () => [],
+      },
+      externalMatchesRepository: {
+        findById: async (id) => (id === externalId ? { id, data_source: 'external' } : null),
+      },
+    });
+    port = await listen(server);
+  });
+
+  afterAll(async () => {
+    await wsHandle.close();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('accepts an external internal id and broadcasts external_match without seq', async () => {
+    const ws = await connect(
+      `ws://127.0.0.1:${port}/ws?matchId=${externalId}&since=0`,
+    );
+    try {
+      expect(ws.readyState).toBe(WebSocket.OPEN);
+      await vi.waitFor(() => expect(wsHandle.hub.count(externalId)).toBe(1));
+
+      const message = nextMessage(ws);
+      const event = {
+        type: 'external_match',
+        data_source: 'external',
+        provider_match_id: 'provider-1',
+        matchId: externalId,
+      };
+      expect(wsHandle.hub.broadcast(externalId, event)).toBe(1);
+      await expect(message).resolves.toEqual(event);
+      const received = await message;
+      expect(received).not.toHaveProperty('seq');
+    } finally {
+      ws.close();
+    }
+
+    await vi.waitFor(() => expect(wsHandle.hub.count(externalId)).toBe(0));
+  });
+
+  it('still rejects ids that are absent from both match repositories', async () => {
+    const result = await connectExpectRejection(
+      `ws://127.0.0.1:${port}/ws?matchId=unknown-match&since=0`,
+    );
+    expect(result.status).toBe(404);
+    expect(JSON.parse(result.body)).toEqual({ error: 'Match not found' });
+  });
+});

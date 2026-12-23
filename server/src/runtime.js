@@ -7,7 +7,7 @@ import {
 } from './config/supabase.js';
 import { assertRuntimeConfig } from './config/env.js';
 import { createPool } from './db/pool.js';
-import { acquirePgSessionLock, SIMULATOR_LOCK_KEY } from './db/advisoryLock.js';
+import { acquirePgSessionLock, simulatorLockKeyFor } from './db/advisoryLock.js';
 import { createDeliveryService } from './services/scoring/commitDelivery.js';
 import { createSimulationService } from './services/scoring/generator.js';
 import { createPredictionService } from './services/predictions.service.js';
@@ -19,7 +19,7 @@ import { createGroqModerationService } from './ai/groqModeration.service.js';
 import { createGeminiCommentaryService } from './ai/geminiCommentary.service.js';
 import { createGeminiAskService } from './ai/geminiAsk.service.js';
 import { createGeminiInningsSummaryService } from './ai/geminiInningsSummary.service.js';
-import { createSimulator } from './services/simulator.js';
+import { createSimulatorManager } from './services/simulatorManager.js';
 import { createRedisEventBridge } from './websocket/redisBridge.js';
 import { logger as defaultLogger } from './utils/logger.js';
 
@@ -161,12 +161,13 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     deliveryService,
   });
 
-  const simulator = createSimulator({
-    matchId: 'demo',
+  const simulatorManager = createSimulatorManager({
+    matchesRepository: matchesRepo,
+    simulationService,
+    acquireLock: (matchId) => acquirePgSessionLock(pool, simulatorLockKeyFor(matchId)),
     intervalMs: config.SIMULATOR_INTERVAL_MS,
     enabled: config.SIMULATOR_ENABLED !== false,
-    simulateOnce: simulationService.simulateOnce,
-    acquireLock: () => acquirePgSessionLock(pool, SIMULATOR_LOCK_KEY),
+    poolMax: config.DB_POOL_MAX,
     logger,
   });
 
@@ -186,26 +187,27 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     askService,
     inningsSummaryService,
     redisBridge,
-    simulator,
+    simulator: simulatorManager,
+    simulatorManager,
     async startRealtime() {
       if (!redisBridge) return false;
       return redisBridge.start();
     },
-    startSimulator() {
-      const started = simulator.start();
-      if (started) {
-        logger.info('Simulator scheduled', {
-          matchId: 'demo',
+    async startSimulator() {
+      const result = await simulatorManager.start();
+      if (result.started > 0) {
+        logger.info('Simulators scheduled', {
+          matchIds: result.matchIds,
           intervalMs: config.SIMULATOR_INTERVAL_MS,
         });
       }
-      return started;
+      return result;
     },
     stopSimulator() {
-      return simulator.stop();
+      return simulatorManager.stop();
     },
     async close() {
-      await simulator.stop();
+      await simulatorManager.stop();
       if (redisBridge) await redisBridge.close();
       await pool.end();
     },

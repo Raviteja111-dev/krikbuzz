@@ -1,4 +1,5 @@
 import { Activity, CircleDot, Radio } from 'lucide-react';
+import { formatDeliveryPosition } from '../../utils/format.js';
 
 function formatNumber(value, digits = 2) {
   const number = Number(value);
@@ -105,10 +106,15 @@ export default function MatchScoreboard({ match }) {
               {match.batting_team} batting · {match.bowling_team} bowling
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
-            <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
-            <code className="text-slate-400">{match.id}</code>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-400/10 px-3 py-1 text-xs text-amber-200">
+              Simulated demo data
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
+              <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
+              <code className="text-slate-400">{match.id}</code>
+            </span>
+          </div>
         </div>
 
         <div className="mt-5 flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -155,7 +161,11 @@ export default function MatchScoreboard({ match }) {
                 <li
                   key={ball.seq}
                   className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 text-xs font-bold ${ballChipClass(ball)}`}
-                  title={`${ball.over}.${ball.ball} — ${ball.commentary || ballChipLabel(ball)}`}
+                  title={`${formatDeliveryPosition(
+                    ball.innings ?? match.current_innings ?? 1,
+                    ball.over,
+                    ball.ball,
+                  )} — ${ball.commentary || ballChipLabel(ball)}`}
                 >
                   {ballChipLabel(ball)}
                 </li>

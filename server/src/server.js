@@ -48,12 +48,16 @@ async function main() {
     process.exit(1);
   });
 
-  server.listen(config.PORT, () => {
+  server.listen(config.PORT, async () => {
     logger.info('Krikbuzz Live server listening', {
       port: config.PORT,
       nodeEnv: config.NODE_ENV,
     });
-    runtime.startSimulator();
+    try {
+      await runtime.startSimulator();
+    } catch (error) {
+      logger.error('Simulator startup failed', { message: error?.message });
+    }
   });
 
   let shuttingDown = false;

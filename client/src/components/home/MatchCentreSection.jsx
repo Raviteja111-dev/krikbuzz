@@ -18,12 +18,13 @@ function mergeFeedEvent(previous, event) {
   return next.slice(-MAX_FEED_EVENTS);
 }
 
-export default function MatchCentreSection({
+function MatchCentreMatch({
+  match,
+  refresh,
   createSocket,
   reconnectBaseMs,
   reconnectMaxMs,
-} = {}) {
-  const { status, matches, error, stale, offline, retry, refresh } = useMatches();
+}) {
   const [feedEvents, setFeedEvents] = useState([]);
   const [commentaryBySeq, setCommentaryBySeq] = useState({});
   const [chatMessages, setChatMessages] = useState([]);
@@ -62,11 +63,10 @@ export default function MatchCentreSection({
     [refresh],
   );
 
-  const primaryMatch = matches[0] ?? null;
   const { connectionState } = useMatchSocket({
-    matchId: primaryMatch?.id,
-    initialSeq: primaryMatch?.last_seq ?? 0,
-    enabled: status === 'ready' && Boolean(primaryMatch),
+    matchId: match.id,
+    initialSeq: match.last_seq ?? 0,
+    enabled: true,
     onEvent: handleSocketEvent,
     createSocket,
     reconnectBaseMs,
@@ -84,6 +84,61 @@ export default function MatchCentreSection({
       : connectionState === 'reconnecting'
         ? 'Reconnecting live updates…'
         : null;
+
+  return (
+    <div data-testid={`match-centre-${match.id}`}>
+      {connectionLabel ? (
+        <div className="mt-4 flex justify-end">
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
+              connectionState === 'live'
+                ? 'border-pitch-500/30 bg-pitch-500/10 text-pitch-200'
+                : 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+            }`}
+          >
+            {connectionState === 'live' ? (
+              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {connectionLabel}
+          </span>
+        </div>
+      ) : null}
+      <MatchScoreboard match={match} />
+      <LiveBallFeed {...liveFeedProps} />
+      <InningsSummaryPanel
+        matchId={match.id}
+        lastSeq={match.last_seq ?? 0}
+        liveSummaries={inningsSummaries}
+      />
+      <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
+        <PredictionPanel matchId={match.id} lastSeq={match.last_seq ?? 0} />
+        <LeaderboardPanel
+          matchId={match.id}
+          lastSeq={match.last_seq ?? 0}
+          liveLeaderboard={leaderboard}
+        />
+      </div>
+      <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
+        <ChatPanel
+          matchId={match.id}
+          lastSeq={match.last_seq ?? 0}
+          liveMessages={chatMessages}
+        />
+        <AskPanel matchId={match.id} />
+      </div>
+    </div>
+  );
+}
+
+export default function MatchCentreSection({
+  createSocket,
+  reconnectBaseMs,
+  reconnectMaxMs,
+} = {}) {
+  const { status, matches, error, stale, offline, retry, refresh } = useMatches();
 
   return (
     <section
@@ -104,26 +159,9 @@ export default function MatchCentreSection({
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {connectionLabel ? (
-            <span
-              role="status"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
-                connectionState === 'live'
-                  ? 'border-pitch-500/30 bg-pitch-500/10 text-pitch-200'
-                  : 'border-amber-400/30 bg-amber-400/10 text-amber-200'
-              }`}
-            >
-              {connectionState === 'live' ? (
-                <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {connectionLabel}
-            </span>
-          ) : null}
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
             <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
-            Demo match <code className="text-slate-400">demo</code>
+            Simulated demo data
           </span>
         </div>
       </div>
@@ -171,31 +209,14 @@ export default function MatchCentreSection({
 
       {status === 'ready' && matches.length > 0
         ? matches.map((match) => (
-            <div key={match.id}>
-              <MatchScoreboard match={match} />
-              <LiveBallFeed {...liveFeedProps} />
-              <InningsSummaryPanel
-                matchId={match.id}
-                lastSeq={match.last_seq ?? 0}
-                liveSummaries={inningsSummaries}
-              />
-              <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
-                <PredictionPanel matchId={match.id} lastSeq={match.last_seq ?? 0} />
-                <LeaderboardPanel
-                  matchId={match.id}
-                  lastSeq={match.last_seq ?? 0}
-                  liveLeaderboard={leaderboard}
-                />
-              </div>
-              <div className="grid gap-0 lg:grid-cols-2 lg:gap-4">
-                <ChatPanel
-                  matchId={match.id}
-                  lastSeq={match.last_seq ?? 0}
-                  liveMessages={chatMessages}
-                />
-                <AskPanel matchId={match.id} />
-              </div>
-            </div>
+            <MatchCentreMatch
+              key={match.id}
+              match={match}
+              refresh={refresh}
+              createSocket={createSocket}
+              reconnectBaseMs={reconnectBaseMs}
+              reconnectMaxMs={reconnectMaxMs}
+            />
           ))
         : null}
 

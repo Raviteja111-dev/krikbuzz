@@ -79,7 +79,7 @@ describe('AI over commentary replacement (PGlite)', () => {
     }
     expect(geminiService.generateOverCommentary).not.toHaveBeenCalled();
     const beforeOver = await testDb.db.query(
-      "select commentary_source, count(*)::int as count from balls group by commentary_source",
+      "select commentary_source, count(*)::int as count from balls where match_id = 'demo' group by commentary_source",
     );
     expect(beforeOver.rows).toEqual([{ commentary_source: 'template', count: 5 }]);
 
@@ -93,7 +93,7 @@ describe('AI over commentary replacement (PGlite)', () => {
     expect(deliveries.every((row) => row.over_number === 1)).toBe(true);
 
     const stored = await testDb.db.query(
-      'select seq, commentary, commentary_source, total_runs from balls order by seq',
+      "select seq, commentary, commentary_source, total_runs from balls where match_id = 'demo' order by seq",
     );
     expect(stored.rows).toHaveLength(6);
     for (const row of stored.rows) {
@@ -146,7 +146,9 @@ describe('AI over commentary replacement (PGlite)', () => {
     expect(result).toMatchObject({ skipped: true, replaced: 0, reason: 'no-subscribers' });
     expect(geminiService.generateOverCommentary).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
-    const rows = await testDb.db.query('select commentary_source from balls');
+    const rows = await testDb.db.query(
+      "select commentary_source from balls where match_id = 'demo'",
+    );
     expect(rows.rows.every((row) => row.commentary_source === 'template')).toBe(true);
   });
 
@@ -177,7 +179,9 @@ describe('AI over commentary replacement (PGlite)', () => {
     expect(failed).toMatchObject({ fallback: true, replaced: 0 });
     expect(geminiService.generateOverCommentary).toHaveBeenCalledTimes(2);
     expect(publish).not.toHaveBeenCalled();
-    let rows = await testDb.db.query('select commentary_source from balls order by seq');
+    let rows = await testDb.db.query(
+      "select commentary_source from balls where match_id = 'demo' order by seq",
+    );
     expect(rows.rows.every((row) => row.commentary_source === 'template')).toBe(true);
 
     geminiService.generateOverCommentary.mockReset();
@@ -190,7 +194,9 @@ describe('AI over commentary replacement (PGlite)', () => {
     });
     expect(invalid).toMatchObject({ fallback: true, replaced: 0 });
     expect(geminiService.generateOverCommentary).toHaveBeenCalledTimes(2);
-    rows = await testDb.db.query('select commentary_source from balls order by seq');
+    rows = await testDb.db.query(
+      "select commentary_source from balls where match_id = 'demo' order by seq",
+    );
     expect(rows.rows.every((row) => row.commentary_source === 'template')).toBe(true);
 
     for (let index = 0; index < 6; index += 1) {
@@ -212,7 +218,7 @@ describe('AI over commentary replacement (PGlite)', () => {
     expect(publish).toHaveBeenCalledTimes(6);
     const secondOver = await testDb.db.query(
       `select seq, commentary, commentary_source from balls
-       where over_number = 2 order by seq`,
+       where match_id = 'demo' and over_number = 2 order by seq`,
     );
     expect(secondOver.rows.every((row) => row.commentary_source === 'gemini')).toBe(true);
     expect(secondOver.rows.every((row) => row.commentary.startsWith('Second over AI'))).toBe(
@@ -254,7 +260,9 @@ describe('AI over commentary replacement (PGlite)', () => {
     expect(result).toMatchObject({ fallback: true, replaced: 0 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(publish).not.toHaveBeenCalled();
-    const rows = await testDb.db.query('select commentary_source from balls');
+    const rows = await testDb.db.query(
+      "select commentary_source from balls where match_id = 'demo'",
+    );
     expect(rows.rows.every((row) => row.commentary_source === 'template')).toBe(true);
   });
 });

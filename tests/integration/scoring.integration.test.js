@@ -223,7 +223,12 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
       is_wicket: false,
     });
 
-    expect((await repo.listSnapshots()).map((item) => item.id)).toEqual(['demo']);
+    expect((await repo.listSnapshots()).map((item) => item.id)).toEqual([
+      'demo',
+      'live-2',
+      'upcoming-1',
+      'completed-1',
+    ]);
     expect(await repo.listBallsSince('demo', 8)).toHaveLength(2);
     expect((await repo.listBallsSince('demo', 8)).map((item) => item.seq)).toEqual([9, 10]);
     expect(await repo.listBallsSince('demo', 10)).toEqual([]);
@@ -420,13 +425,15 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     expect(prediction).toMatchObject({ status: 'scored', points: 10, actual_runs: 0 });
 
     const over20Balls = (
-      await testDb.db.query('select * from balls order by seq')
+      await testDb.db.query("select * from balls where match_id = 'demo' order by seq")
     ).rows;
     expect(over20Balls).toHaveLength(6);
     expect(over20Balls.every((row) => row.over_number === 20)).toBe(true);
 
     const firstInnings = (
-      await testDb.db.query("select * from innings where innings_number = 1")
+      await testDb.db.query(
+        "select * from innings where match_id = 'demo' and innings_number = 1",
+      )
     ).rows[0];
     expect(firstInnings).toMatchObject({ status: 'completed', legal_balls: 120 });
 
@@ -434,7 +441,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
       "update innings set legal_balls = 120, status = 'in_progress', completed_at = null where match_id = 'demo' and innings_number = 2",
     );
     const secondInnings = (
-      await testDb.db.query("select * from innings where innings_number = 2")
+      await testDb.db.query(
+        "select * from innings where match_id = 'demo' and innings_number = 2",
+      )
     ).rows[0];
     await expect(delivery.commitDelivery('demo', ball())).rejects.toBeInstanceOf(
       NoActiveInningsError,
@@ -595,7 +604,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
 
     const matchRow = (await testDb.db.query("select last_seq from matches where id = 'demo'")).rows[0];
     expect(matchRow.last_seq).toBe(1);
-    expect((await testDb.db.query('select * from balls')).rows).toHaveLength(1);
+    expect(
+      (await testDb.db.query("select * from balls where match_id = 'demo'")).rows,
+    ).toHaveLength(1);
     const inningsRow = (
       await testDb.db.query("select * from innings where match_id = 'demo' and innings_number = 1")
     ).rows[0];
@@ -605,7 +616,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     const next = await working.commitDelivery('demo', ball({ batter_runs: 4 }));
     expect(next.seq).toBe(2);
     expect(publish).toHaveBeenCalledTimes(1);
-    expect((await testDb.db.query('select * from balls')).rows).toHaveLength(2);
+    expect(
+      (await testDb.db.query("select * from balls where match_id = 'demo'")).rows,
+    ).toHaveLength(2);
   });
 
   it('serialises concurrent delivery commits with unique monotonic sequence numbers', async () => {
@@ -626,7 +639,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     expect(results.filter((result) => result.overCompleted)).toHaveLength(1);
     expect(publish).toHaveBeenCalledTimes(6);
 
-    const balls = (await testDb.db.query('select seq from balls order by seq')).rows;
+    const balls = (
+      await testDb.db.query("select seq from balls where match_id = 'demo' order by seq")
+    ).rows;
     expect(balls.map((row) => row.seq)).toEqual([1, 2, 3, 4, 5, 6]);
     const matchRow = (await testDb.db.query("select last_seq from matches where id = 'demo'")).rows[0];
     expect(matchRow.last_seq).toBe(6);
@@ -726,7 +741,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     const seqBeforeRestart = await waitForSeq(3);
     await first.stop();
 
-    const rowsBeforeRestart = (await testDb.db.query('select seq from balls order by seq')).rows;
+    const rowsBeforeRestart = (
+      await testDb.db.query("select seq from balls where match_id = 'demo' order by seq")
+    ).rows;
     expect(rowsBeforeRestart.map((row) => row.seq)).toEqual(
       Array.from({ length: seqBeforeRestart }, (_, index) => index + 1),
     );
@@ -741,7 +758,9 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     const seqAfterRestart = await waitForSeq(seqBeforeRestart + 2);
     await restarted.stop();
 
-    const allRows = (await testDb.db.query('select seq from balls order by seq')).rows;
+    const allRows = (
+      await testDb.db.query("select seq from balls where match_id = 'demo' order by seq")
+    ).rows;
     expect(allRows.map((row) => row.seq)).toEqual(
       Array.from({ length: seqAfterRestart }, (_, index) => index + 1),
     );
@@ -793,7 +812,7 @@ describe('scoring engine, simulator primitives and match routes (PGlite)', () =>
     const emptySnapshot = await request(app).get('/api/matches');
     expect(emptySnapshot.status).toBe(200);
     expect(emptySnapshot.headers['cache-control']).toBe('no-store');
-    expect(emptySnapshot.body.matches).toHaveLength(1);
+    expect(emptySnapshot.body.matches).toHaveLength(4);
     expect(emptySnapshot.body.matches[0]).toMatchObject({
       id: 'demo',
       current_game_no: 1,

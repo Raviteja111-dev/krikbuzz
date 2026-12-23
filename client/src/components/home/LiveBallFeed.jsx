@@ -1,3 +1,5 @@
+import { formatDeliveryPosition } from '../../utils/format.js';
+
 function deliveryLabel(event, commentary) {
   if (event.wicket) return 'W';
   if (event.extra_type === 'wide') return 'wd';
@@ -28,8 +30,7 @@ export default function LiveBallFeed({ events, commentaryBySeq }) {
               className="flex items-start gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 text-sm"
             >
               <span className="mt-0.5 shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
-                {(event.innings ?? 1) === 1 ? '' : `${event.innings} `}
-                {event.over}.{event.ball}
+                {formatDeliveryPosition(event.innings ?? 1, event.over, event.ball)}
               </span>
               <span
                 className={`mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold ${

@@ -92,7 +92,9 @@ describe('G2 AI innings summary (PGlite)', () => {
 
     await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(geminiService.generateInningsSummary).toHaveBeenCalledTimes(1);
-    const rows = await testDb.db.query('select * from innings_summaries');
+    const rows = await testDb.db.query(
+      "select * from innings_summaries where match_id = 'demo'",
+    );
     expect(rows.rows).toHaveLength(1);
     const stored = rows.rows[0];
     expect(stored).toMatchObject({

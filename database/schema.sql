@@ -18,7 +18,7 @@ create table if not exists matches (
   team1 text not null,
   team2 text not null,
   current_game_no integer not null default 1 check (current_game_no >= 1),
-  current_status text not null default 'live' check (current_status in ('live', 'completed')),
+  current_status text not null default 'live' check (current_status in ('live', 'upcoming', 'completed')),
   last_seq integer not null default 0 check (last_seq >= 0),
   team1_squad jsonb,
   team2_squad jsonb,

@@ -2,7 +2,12 @@ import {
   MatchNotFoundError,
   NoActiveInningsError,
 } from './commitDelivery.js';
-import { createDeliveryInput, pickWeightedDelivery } from './rules.js';
+import {
+  createDeliveryInput,
+  deriveBattingState,
+  pickWeightedDelivery,
+  selectBowler,
+} from './rules.js';
 
 const WICKET_TYPE_POOL = ['bowled', 'caught', 'lbw', 'stumped', 'caught_and_bowled', 'hit_wicket'];
 
@@ -23,22 +28,38 @@ function selectPlayers(state) {
   );
   if (battingSquad.length === 0 || bowlingSquad.length === 0) return null;
 
-  const wickets = Math.max(0, innings.wickets ?? 0);
   const legalBalls = Math.max(0, innings.legal_balls ?? 0);
-  const strikerIndex = Math.min(wickets, battingSquad.length - 1);
-  const partnerIndex = Math.min(wickets + 1, battingSquad.length - 1);
-  const batter = (legalBalls % 2 === 0 ? battingSquad[strikerIndex] : battingSquad[partnerIndex]).name;
+  const derived = deriveBattingState({
+    squad: battingSquad,
+    balls: Array.isArray(state.balls) ? state.balls : [],
+  });
 
-  const bowlingCandidates = bowlingSquad.filter(
-    (player) => player.role === 'bowler' || player.role === 'all-rounder',
-  );
-  const bowlers = bowlingCandidates.length > 0 ? bowlingCandidates : bowlingSquad;
-  const bowler = bowlers[Math.floor(legalBalls / 6) % bowlers.length].name;
+  let batter =
+    derived.striker && !derived.dismissed.has(derived.striker) ? derived.striker : null;
+  if (!batter) {
+    batter =
+      battingSquad
+        .map((player) => player.name)
+        .find((name) => !derived.dismissed.has(name)) ?? null;
+  }
+  if (!batter) return null;
+
+  const bowler = selectBowler({ bowlingSquad, legalBalls });
+  if (!bowler) return null;
 
   return { batter, bowler };
 }
 
 export function generateDeliveryInput({ state, rng = Math.random } = {}) {
+  const innings = state?.innings;
+  if (
+    !innings ||
+    (innings.wickets ?? 0) >= 10 ||
+    (innings.legal_balls ?? 0) >= 120
+  ) {
+    throw new NoActiveInningsError(state?.id ?? 'unknown');
+  }
+
   const players = selectPlayers(state);
   if (!players) throw new NoActiveInningsError(state?.id ?? 'unknown');
 

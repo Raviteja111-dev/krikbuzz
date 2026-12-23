@@ -1,4 +1,9 @@
-import { buildScorecard } from '../services/scoring/rules.js';
+import {
+  buildScorecard,
+  deriveBattingState,
+  round2,
+  selectBowler,
+} from '../services/scoring/rules.js';
 import { toBallRow } from '../services/scoring/commitDelivery.js';
 
 function toIso(value) {
@@ -37,7 +42,13 @@ export function createMatchesRepository(pool) {
 
   async function listMatches() {
     const result = await pool.query(
-      "select * from matches order by case when id = 'demo' then 0 else 1 end, created_at asc",
+      `select * from matches
+       order by case
+         when id = 'demo' then 0
+         when current_status = 'live' then 1
+         when current_status = 'upcoming' then 2
+         else 3
+       end, id asc`,
     );
     return result.rows.map(normalizeMatchRow);
   }
@@ -81,6 +92,43 @@ export function createMatchesRepository(pool) {
     const scorecard = buildScorecard({ innings, balls });
     const recentBalls = balls.slice(-RECENT_BALLS_LIMIT).map(toBallRow);
 
+    const battingTeam = innings?.batting_team ?? match.team1;
+    const bowlingTeam = innings?.bowling_team ?? match.team2;
+    const battingSquad = battingTeam === match.team1 ? match.team1_squad : match.team2_squad;
+    const bowlingSquad = bowlingTeam === match.team1 ? match.team1_squad : match.team2_squad;
+
+    const battingState = deriveBattingState({ squad: battingSquad, balls });
+    const currentBowler = innings
+      ? selectBowler({ bowlingSquad, legalBalls: innings.legal_balls ?? 0 })
+      : null;
+
+    let thisOver = [];
+    if (innings) {
+      const legalBalls = Math.max(0, innings.legal_balls ?? 0);
+      let displayOver = Math.floor(legalBalls / 6) + 1;
+      if (legalBalls > 0 && legalBalls % 6 === 0) displayOver -= 1;
+      thisOver = balls
+        .filter((ball) => (ball.over_number ?? ball.over) === displayOver)
+        .map(toBallRow);
+    }
+
+    let chase = null;
+    if (innings && innings.innings_number === 2) {
+      const firstResult = await pool.query(
+        'select runs from innings where match_id = $1 and game_no = $2 and innings_number = 1',
+        [match.id, gameNo],
+      );
+      const target = (firstResult.rows[0]?.runs ?? 0) + 1;
+      const runsNeeded = Math.max(0, target - (innings.runs ?? 0));
+      const ballsLeft = Math.max(0, 120 - (innings.legal_balls ?? 0));
+      chase = {
+        target,
+        runs_needed: runsNeeded,
+        balls_left: ballsLeft,
+        required_run_rate: ballsLeft > 0 ? round2((runsNeeded * 6) / ballsLeft) : 0,
+      };
+    }
+
     return {
       id: match.id,
       name: match.name,
@@ -90,8 +138,14 @@ export function createMatchesRepository(pool) {
       current_game_no: gameNo,
       current_innings: innings?.innings_number ?? 1,
       status: match.current_status,
-      batting_team: innings?.batting_team ?? match.team1,
-      bowling_team: innings?.bowling_team ?? match.team2,
+      simulated: true,
+      batting_team: battingTeam,
+      bowling_team: bowlingTeam,
+      striker: battingState.striker ?? null,
+      non_striker: battingState.nonStriker ?? null,
+      current_bowler: currentBowler,
+      this_over: thisOver,
+      chase,
       scorecard,
       batters: scorecard.batters,
       bowlers: scorecard.bowlers,
@@ -156,6 +210,7 @@ export function createMatchesRepository(pool) {
     const game = gameResult.rows[0] ?? null;
 
     let innings = null;
+    let balls = [];
     if (game) {
       const inningsResult = await pool.query(
         `select * from innings
@@ -165,6 +220,15 @@ export function createMatchesRepository(pool) {
         [matchId, game.game_no],
       );
       innings = inningsResult.rows[0] ?? null;
+      if (innings) {
+        const ballsResult = await pool.query(
+          `select * from balls
+           where match_id = $1 and game_no = $2 and innings = $3
+           order by seq asc`,
+          [matchId, game.game_no, innings.innings_number],
+        );
+        balls = ballsResult.rows;
+      }
     }
 
     return {
@@ -179,6 +243,7 @@ export function createMatchesRepository(pool) {
       game_no: game?.game_no ?? match.current_game_no,
       game,
       innings,
+      balls,
     };
   }
 

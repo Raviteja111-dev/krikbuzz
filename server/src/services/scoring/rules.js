@@ -134,6 +134,96 @@ export function formatOvers(legalBalls) {
   return `${Math.floor(balls / 6)}.${balls % 6}`;
 }
 
+export function formatOverNotation(overNumber, ballNumber) {
+  const over = Number.isInteger(overNumber) && overNumber > 0 ? overNumber : 1;
+  const ball = Number.isInteger(ballNumber) && ballNumber > 0 ? ballNumber : 1;
+  return `${over - 1}.${ball}`;
+}
+
+function squadPlayerNames(squad) {
+  if (!Array.isArray(squad)) return [];
+  return squad
+    .filter((player) => player && typeof player.name === 'string' && player.name.trim())
+    .map((player) => player.name);
+}
+
+export function deriveBattingState({ squad = [], balls = [] } = {}) {
+  const names = squadPlayerNames(squad);
+  let striker = names[0] ?? null;
+  let nonStriker = names[1] ?? null;
+  let nextBatterIndex = 2;
+  const used = new Set(names.slice(0, 2));
+  const dismissed = new Set();
+  let legalBalls = 0;
+
+  const pickIncoming = () => {
+    while (nextBatterIndex < names.length) {
+      const candidate = names[nextBatterIndex];
+      nextBatterIndex += 1;
+      if (!used.has(candidate) && !dismissed.has(candidate)) {
+        used.add(candidate);
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const swapStrike = () => {
+    const previousStriker = striker;
+    striker = nonStriker;
+    nonStriker = previousStriker;
+  };
+
+  for (const ball of Array.isArray(balls) ? balls : []) {
+    if (!ball || typeof ball !== 'object') continue;
+
+    if (ball.is_wicket) {
+      const out = typeof ball.batter === 'string' ? ball.batter : null;
+      if (out) dismissed.add(out);
+      const incoming = pickIncoming();
+      if (out === nonStriker) {
+        nonStriker = incoming;
+      } else if (out === striker) {
+        striker = incoming;
+        if (striker === null && nonStriker && !dismissed.has(nonStriker)) {
+          striker = nonStriker;
+          nonStriker = null;
+        }
+      }
+    }
+
+    const legal = ball.is_legal ?? isLegalDelivery(ball.extra_type);
+    const byeRuns =
+      ball.extra_type === 'bye' || ball.extra_type === 'leg_bye'
+        ? Number(ball.extra_runs) || 0
+        : 0;
+    const ran = (Number(ball.batter_runs) || 0) + byeRuns;
+    if (ran % 2 === 1) swapStrike();
+
+    if (legal) {
+      legalBalls += 1;
+      if (legalBalls % 6 === 0) swapStrike();
+    }
+  }
+
+  return { striker, nonStriker, dismissed, nextBatterIndex, legalBalls };
+}
+
+export function selectBowler({ bowlingSquad = [], legalBalls = 0 } = {}) {
+  const squad = Array.isArray(bowlingSquad)
+    ? bowlingSquad.filter(
+        (player) => player && typeof player.name === 'string' && player.name.trim(),
+      )
+    : [];
+  if (squad.length === 0) return null;
+  const bowlingCandidates = squad.filter(
+    (player) => player.role === 'bowler' || player.role === 'all-rounder',
+  );
+  const bowlers = bowlingCandidates.length > 0 ? bowlingCandidates : squad;
+  const overs = Math.floor(Math.max(0, Number(legalBalls) || 0) / 6);
+  return bowlers[overs % bowlers.length].name;
+}
+
 export function calculateRunRate(runs, legalBalls) {
   if (!Number.isFinite(runs) || !Number.isFinite(legalBalls) || legalBalls <= 0) return 0;
   return round2((runs * 6) / legalBalls);

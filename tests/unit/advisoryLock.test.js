@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   SIMULATOR_LOCK_KEY,
   acquirePgSessionLock,
+  simulatorLockKeyFor,
 } from '../../server/src/db/advisoryLock.js';
 
 function createFakePool(responses) {
@@ -88,5 +89,16 @@ describe('PostgreSQL session advisory lock', () => {
     expect(Number.isSafeInteger(SIMULATOR_LOCK_KEY)).toBe(true);
     expect(SIMULATOR_LOCK_KEY).toBeGreaterThan(0);
     expect(SIMULATOR_LOCK_KEY).toBeLessThan(2 ** 31);
+
+    expect(simulatorLockKeyFor('demo')).toBe(SIMULATOR_LOCK_KEY);
+    const liveKey = simulatorLockKeyFor('live-2');
+    const completedKey = simulatorLockKeyFor('completed-1');
+    expect(liveKey).toBe(simulatorLockKeyFor('live-2'));
+    expect(new Set([SIMULATOR_LOCK_KEY, liveKey, completedKey]).size).toBe(3);
+    for (const key of [liveKey, completedKey]) {
+      expect(Number.isSafeInteger(key)).toBe(true);
+      expect(key).toBeGreaterThan(0);
+      expect(key).toBeLessThan(2 ** 31);
+    }
   });
 });

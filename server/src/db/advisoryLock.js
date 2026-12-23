@@ -1,5 +1,18 @@
 export const SIMULATOR_LOCK_KEY = 1263750451;
 
+export function simulatorLockKeyFor(matchId) {
+  if (matchId === 'demo') return SIMULATOR_LOCK_KEY;
+  const value = String(matchId ?? '');
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const maxKey = 2 ** 31 - 2;
+  const key = ((hash >>> 0) % maxKey) + 1;
+  return key === SIMULATOR_LOCK_KEY ? key + 1 : key;
+}
+
 export async function acquirePgSessionLock(pool, key = SIMULATOR_LOCK_KEY) {
   const client = await pool.connect();
   let locked = false;

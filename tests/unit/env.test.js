@@ -60,11 +60,37 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
   });
 
-  it('does not include removed external cricket API settings', () => {
-    const config = parseEnv({ CRICKET_API_KEY: 'should-not-exist', CRICKET_API_BASE: 'https://example.test' });
+  it('applies safe external cricket API defaults and ignores the legacy base URL key', () => {
+    const config = parseEnv({
+      CRICKET_API_KEY: 'server-only-test-key',
+      CRICKET_API_BASE: 'https://legacy.invalid',
+    });
 
-    expect('CRICKET_API_KEY' in config).toBe(false);
+    expect(config.CRICKET_API_KEY).toBe('server-only-test-key');
+    expect(config.CRICKET_API_BASE_URL).toBe('https://api.cricapi.com/v1');
+    expect(config.CRICKET_API_ENABLED).toBe(false);
+    expect(config.CRICKET_API_POLL_INTERVAL_MS).toBe(3600000);
+    expect(config.CRICKET_API_DAILY_LIMIT).toBe(100);
     expect('CRICKET_API_BASE' in config).toBe(false);
+  });
+
+  it('validates external cricket API overrides without allowing a high-frequency quota burn', () => {
+    const config = parseEnv({
+      CRICKET_API_ENABLED: 'true',
+      CRICKET_API_BASE_URL: 'https://cricket.example.test/v1/',
+      CRICKET_API_POLL_INTERVAL_MS: '60000',
+      CRICKET_API_DAILY_LIMIT: '50',
+    });
+
+    expect(config.CRICKET_API_ENABLED).toBe(true);
+    expect(config.CRICKET_API_BASE_URL).toBe('https://cricket.example.test/v1/');
+    expect(config.CRICKET_API_POLL_INTERVAL_MS).toBe(60000);
+    expect(config.CRICKET_API_DAILY_LIMIT).toBe(50);
+    expect(() => parseEnv({ CRICKET_API_BASE_URL: 'not-a-url' })).toThrow(/CRICKET_API_BASE_URL/);
+    expect(() => parseEnv({ CRICKET_API_POLL_INTERVAL_MS: '59999' })).toThrow(
+      /CRICKET_API_POLL_INTERVAL_MS/,
+    );
+    expect(() => parseEnv({ CRICKET_API_DAILY_LIMIT: '0' })).toThrow(/CRICKET_API_DAILY_LIMIT/);
   });
 
   it('applies Phase 2 database defaults', () => {

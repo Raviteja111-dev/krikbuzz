@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { healthRouter } from './health.routes.js';
 import { createAuthRouter } from './auth.routes.js';
 import { createMatchesRouter } from './matches.routes.js';
+import { createExternalMatchesRouter } from './externalMatches.routes.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { createUnavailableAuthService } from '../services/auth.service.js';
 import { logger as defaultLogger } from '../utils/logger.js';
@@ -14,6 +15,7 @@ export function createApiRouter({
   chatService,
   askService,
   inningsSummaryService,
+  externalMatchesService,
   logger = defaultLogger,
 } = {}) {
   const router = Router();
@@ -32,6 +34,11 @@ export function createApiRouter({
       inningsSummaryService,
       authMiddleware,
     }),
+  );
+
+  router.use(
+    '/external-matches',
+    createExternalMatchesRouter({ externalMatchesService }),
   );
 
   router.use((req, res) => {

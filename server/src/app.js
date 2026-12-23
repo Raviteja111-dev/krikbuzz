@@ -22,6 +22,7 @@ export function createApp({
   chatService,
   askService,
   inningsSummaryService,
+  externalMatchesService,
 } = {}) {
   const app = express();
   const isProduction = config.NODE_ENV === 'production';
@@ -81,6 +82,7 @@ export function createApp({
       chatService,
       askService,
       inningsSummaryService,
+      externalMatchesService,
       logger,
     }),
   );

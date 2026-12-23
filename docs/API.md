@@ -472,3 +472,34 @@ All API errors return JSON `{ "error": "..." }`:
 - `GET /manifest.webmanifest`, `GET /sw.js`, `GET /icons/icon-192.png`, `GET /icons/icon-512.png` are served from the built SPA as non-immutable (`no-cache`) assets.
 - Service worker: network-first for navigations (falls back to cached `/index.html`), cache-first for `/assets/*` and app-shell files; it never intercepts `/api/*` or `/ws` so auth/chat/API responses are never cached by the worker.
 - Offline scorecard: after a successful `GET /api/matches`, the client stores the public snapshot in localStorage (`krikbuzz.offline.matches.v1`). When `navigator.onLine === false` and refresh fails, the last snapshot is rendered with an explicit offline stale-data indicator; an empty successful response clears the cache. Online server errors are still shown as errors rather than masked by cached data.
+
+## 11. Real cricket data (CricketData.org)
+
+Optional, backend-only integration. Disabled by default; enable with `CRICKET_API_ENABLED=true` and `CRICKET_API_KEY=...`. The key is never returned to clients or written to logs. A durable UTC-daily quota (`CRICKET_API_DAILY_LIMIT`, default 100) is reserved before every provider request; polling defaults to once per hour (`CRICKET_API_POLL_INTERVAL_MS`). External matches are isolated in dedicated tables and never enter simulator scoring, predictions, chat, or seed data.
+
+All routes are public, return JSON, and set `Cache-Control: no-store`:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/external-matches/provider-status` | Provider readiness, status (`disabled`, `not_configured`, `pending`, `ok`, `stale`, `unavailable`, `quota_exhausted`) and durable quota usage. |
+| `GET /api/external-matches` | Cached external matches plus `provider`, `stale`, and `fetched_at`. Disabled/unconfigured providers return an empty list. |
+| `GET /api/external-matches/:id` | External match snapshot plus provider status; `404` when unknown. |
+| `GET /api/external-matches/:id/scorecard` | Normalized innings, batting and bowling rows, or `available: false`. |
+| `GET /api/external-matches/:id/commentary` | Normalized `match_bbb` deliveries when the plan permits it, otherwise `available: false` with a reason (`not_synced`, `provider_error`, `not_available`). |
+
+WebSocket clients may subscribe to an external match's internal `id`. Provider updates broadcast only when normalized data changes:
+
+```json
+{
+  "type": "external_match",
+  "data_source": "external",
+  "provider": "cricketdata",
+  "matchId": "internal-uuid",
+  "provider_match_id": "provider-id",
+  "status": "live",
+  "score": [],
+  "last_updated": "2026-12-23T09:30:00.000Z"
+}
+```
+
+External events have no simulator `seq`. Ball-by-ball commentary depends on the configured CricketData plan; when unavailable it is never fabricated. Endpoint access on the Lifetime Free plan has not been verified against a live paid/authenticated account.

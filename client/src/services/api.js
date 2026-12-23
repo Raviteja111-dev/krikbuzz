@@ -110,3 +110,25 @@ export function askMatchQuestion(matchId, question, token) {
 export function getInningsSummaries(matchId, signal) {
   return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/summaries`, { signal });
 }
+
+export function getExternalMatches(signal) {
+  return apiRequest('/api/external-matches', { signal });
+}
+
+export function getExternalMatch(matchId, signal) {
+  return apiRequest(`/api/external-matches/${encodeURIComponent(matchId)}`, { signal });
+}
+
+export function getExternalScorecard(matchId, signal) {
+  return apiRequest(`/api/external-matches/${encodeURIComponent(matchId)}/scorecard`, { signal });
+}
+
+export function getExternalCommentary(matchId, signal) {
+  return apiRequest(`/api/external-matches/${encodeURIComponent(matchId)}/commentary`, {
+    signal,
+  });
+}
+
+export function getExternalProviderStatus(signal) {
+  return apiRequest('/api/external-matches/provider-status', { signal });
+}

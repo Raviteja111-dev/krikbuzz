@@ -31,12 +31,14 @@ async function main() {
     chatService: runtime.chatService,
     askService: runtime.askService,
     inningsSummaryService: runtime.inningsSummaryService,
+    externalMatchesService: runtime.externalMatchesService,
   });
   const server = http.createServer(app);
   const ws = attachWebSocketServer(server, {
     logger,
     hub,
     matchesRepository: runtime.matchesRepo,
+    externalMatchesRepository: runtime.externalMatchesRepository,
   });
 
   if (runtime.redisBridge) {
@@ -58,6 +60,11 @@ async function main() {
     } catch (error) {
       logger.error('Simulator startup failed', { message: error?.message });
     }
+    try {
+      await runtime.startExternalSync();
+    } catch (error) {
+      logger.error('CricketData sync startup failed', { message: error?.message });
+    }
   });
 
   let shuttingDown = false;
@@ -74,6 +81,7 @@ async function main() {
 
     try {
       await runtime.stopSimulator();
+      await runtime.stopExternalSync();
       await ws.close();
       await new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

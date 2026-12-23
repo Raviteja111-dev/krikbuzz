@@ -21,6 +21,11 @@ import { createGeminiAskService } from './ai/geminiAsk.service.js';
 import { createGeminiInningsSummaryService } from './ai/geminiInningsSummary.service.js';
 import { createSimulatorManager } from './services/simulatorManager.js';
 import { createRedisEventBridge } from './websocket/redisBridge.js';
+import { createCricketDataProvider } from './services/cricketDataProvider.js';
+import { createCricketApiQuota } from './services/cricketApiQuota.js';
+import { createExternalMatchesRepository } from './repositories/externalMatches.repository.js';
+import { createExternalMatchesService } from './services/externalMatches.service.js';
+import { createExternalSyncPoller } from './services/externalSyncPoller.js';
 import { logger as defaultLogger } from './utils/logger.js';
 
 export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
@@ -49,6 +54,28 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     }
     hub?.broadcast(matchId, payload);
   };
+
+  const pollIntervalMs = Number(config.CRICKET_API_POLL_INTERVAL_MS) || 3_600_000;
+  const dailyLimit = Number(config.CRICKET_API_DAILY_LIMIT) || 100;
+
+  const externalMatchesRepository = createExternalMatchesRepository(pool);
+  const cricketApiQuota = createCricketApiQuota({ pool });
+  const cricketDataProvider = createCricketDataProvider({ config, logger });
+  const externalMatchesService = createExternalMatchesService({
+    provider: cricketDataProvider,
+    repository: externalMatchesRepository,
+    quota: cricketApiQuota,
+    publish,
+    logger,
+    dailyLimit,
+    pollIntervalMs,
+  });
+  const externalSyncPoller = createExternalSyncPoller({
+    service: externalMatchesService,
+    intervalMs: pollIntervalMs,
+    enabled: config.CRICKET_API_ENABLED === true,
+    logger,
+  });
 
   const predictionService = createPredictionService({
     pool,
@@ -186,6 +213,11 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     commentaryService,
     askService,
     inningsSummaryService,
+    externalMatchesRepository,
+    externalMatchesService,
+    cricketDataProvider,
+    cricketApiQuota,
+    externalSyncPoller,
     redisBridge,
     simulator: simulatorManager,
     simulatorManager,
@@ -206,7 +238,18 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     stopSimulator() {
       return simulatorManager.stop();
     },
+    async startExternalSync() {
+      const started = externalSyncPoller.start();
+      if (started) {
+        logger.info('CricketData sync scheduled', { intervalMs: pollIntervalMs });
+      }
+      return started;
+    },
+    stopExternalSync() {
+      return externalSyncPoller.stop();
+    },
     async close() {
+      await externalSyncPoller.stop();
       await simulatorManager.stop();
       if (redisBridge) await redisBridge.close();
       await pool.end();

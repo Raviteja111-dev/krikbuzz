@@ -75,6 +75,11 @@ export const envSchema = z.object({
   AI_COMMENTARY_ENABLED: booleanString(true),
   AI_MODERATION_ENABLED: booleanString(true),
   REDIS_URL: optionalString,
+  CRICKET_API_KEY: optionalString,
+  CRICKET_API_BASE_URL: optionalUrl.default('https://api.cricapi.com/v1'),
+  CRICKET_API_ENABLED: booleanString(false),
+  CRICKET_API_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
+  CRICKET_API_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(100),
 });
 
 export const REQUIRED_RUNTIME_VARS = [

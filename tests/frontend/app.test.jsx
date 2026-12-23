@@ -55,6 +55,9 @@ describe('Krikbuzz Live app shell', () => {
     let healthCalls = 0;
     const fetchMock = vi.fn(async (url) => {
       if (url === '/api/matches') return jsonResponse({ matches: [] });
+      if (url === '/api/external-matches') {
+        return jsonResponse({ matches: [], provider: { status: 'pending' } });
+      }
       healthCalls += 1;
       if (healthCalls === 1) throw new TypeError('network down');
       return jsonResponse({ status: 'ok' });

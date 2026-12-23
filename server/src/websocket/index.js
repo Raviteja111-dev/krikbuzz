@@ -102,6 +102,7 @@ export function attachWebSocketServer(
     heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
     hub = new MatchHub(),
     matchesRepository = null,
+    externalMatchesRepository = null,
     replayBatchSize = REPLAY_BATCH_SIZE,
   } = {},
 ) {
@@ -132,9 +133,22 @@ export function attachWebSocketServer(
       }
     };
 
-    if (matchesRepository && typeof matchesRepository.findMatch === 'function') {
-      matchesRepository
-        .findMatch(parsed.matchId)
+    const canResolveSimulated =
+      matchesRepository && typeof matchesRepository.findMatch === 'function';
+    const canResolveExternal =
+      externalMatchesRepository && typeof externalMatchesRepository.findById === 'function';
+    if (canResolveSimulated || canResolveExternal) {
+      Promise.resolve()
+        .then(async () => {
+          if (canResolveSimulated) {
+            const match = await matchesRepository.findMatch(parsed.matchId);
+            if (match) return match;
+          }
+          if (canResolveExternal) {
+            return externalMatchesRepository.findById(parsed.matchId);
+          }
+          return null;
+        })
         .then((match) => {
           if (!match) {
             rejectUpgrade(socket, 404, 'Match not found');

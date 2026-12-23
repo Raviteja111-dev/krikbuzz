@@ -15,6 +15,10 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
   };
 }
 
+function callsTo(fetchMock, url) {
+  return fetchMock.mock.calls.filter(([calledUrl]) => calledUrl === url);
+}
+
 describe('Krikbuzz Live app shell', () => {
   beforeEach(() => {
     window.history.pushState({}, '', '/');
@@ -27,7 +31,10 @@ describe('Krikbuzz Live app shell', () => {
   });
 
   it('renders the home page and reports API health', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ status: 'ok' }));
+    const fetchMock = vi.fn(async (url) => {
+      if (url === '/api/matches') return jsonResponse({ matches: [] });
+      return jsonResponse({ status: 'ok' });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
@@ -45,10 +52,13 @@ describe('Krikbuzz Live app shell', () => {
   });
 
   it('shows an error state and retries when the API is unreachable', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('network down'))
-      .mockResolvedValueOnce(jsonResponse({ status: 'ok' }));
+    let healthCalls = 0;
+    const fetchMock = vi.fn(async (url) => {
+      if (url === '/api/matches') return jsonResponse({ matches: [] });
+      healthCalls += 1;
+      if (healthCalls === 1) throw new TypeError('network down');
+      return jsonResponse({ status: 'ok' });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
@@ -59,15 +69,21 @@ describe('Krikbuzz Live app shell', () => {
     expect(
       await screen.findByText('API connected — the Krikbuzz backend is responding.'),
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(callsTo(fetchMock, '/api/health')).toHaveLength(2);
   });
 
-  it('renders an honest empty match state instead of fake scores', () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ status: 'ok' })));
+  it('renders an honest empty match state instead of fake scores', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (url === '/api/matches') return jsonResponse({ matches: [] });
+        return jsonResponse({ status: 'ok' });
+      }),
+    );
 
     render(<App />);
 
-    expect(screen.getByText('No live match on the air yet')).toBeInTheDocument();
+    expect(await screen.findByText('No live match on the air yet')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open match centre/i })).toHaveAttribute(
       'href',
       '/#match-centre',

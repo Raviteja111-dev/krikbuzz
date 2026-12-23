@@ -17,15 +17,33 @@ export async function createTestDatabase() {
     return db.query(text, params);
   };
 
-  const client = {
-    query: (text, params) => run(text, params),
-    exec: (sql) => db.exec(sql),
-    release: () => {},
+  let tail = Promise.resolve();
+
+  const acquireSlot = () => {
+    let releaseSlot;
+    const previous = tail;
+    tail = new Promise((resolve) => {
+      releaseSlot = resolve;
+    });
+    return previous.then(() => {
+      let released = false;
+      return {
+        client: {
+          query: (text, params) => run(text, params),
+          exec: (sql) => db.exec(sql),
+          release: () => {
+            if (released) return;
+            released = true;
+            releaseSlot();
+          },
+        },
+      };
+    });
   };
 
   const pool = {
     query: (text, params) => run(text, params),
-    connect: async () => client,
+    connect: async () => (await acquireSlot()).client,
     end: async () => {
       await db.close();
     },

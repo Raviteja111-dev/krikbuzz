@@ -41,6 +41,9 @@ function installFetch(handlers = {}) {
     if (key === 'GET /api/health') {
       return jsonResponse({ status: 'ok' });
     }
+    if (key === 'GET /api/matches') {
+      return jsonResponse({ matches: [] });
+    }
     throw new Error(`Unexpected fetch: ${key}`);
   });
   vi.stubGlobal('fetch', fetchMock);

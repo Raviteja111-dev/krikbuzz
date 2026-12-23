@@ -49,3 +49,64 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
 export function getHealth(signal) {
   return apiRequest('/api/health', { signal });
 }
+
+export function getMatches(signal) {
+  return apiRequest('/api/matches', { signal });
+}
+
+export function getMatchBalls(matchId, since = 0, signal) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`, { signal });
+}
+
+function authHeaders(token) {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function getPredictionTarget(matchId, signal) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/predictions/target`, { signal });
+}
+
+export function getMyPredictions(matchId, token, signal) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`, {
+    headers: authHeaders(token),
+    signal,
+  });
+}
+
+export function submitPrediction(matchId, prediction, token) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
+    method: 'POST',
+    body: prediction,
+    headers: authHeaders(token),
+  });
+}
+
+export function getLeaderboard(matchId, signal) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`, { signal });
+}
+
+export function getChatMessages(matchId, signal, limit = 50) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/chat?limit=${limit}`, {
+    signal,
+  });
+}
+
+export function sendChatMessage(matchId, text, token) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
+    method: 'POST',
+    body: { text },
+    headers: authHeaders(token),
+  });
+}
+
+export function askMatchQuestion(matchId, question, token) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+    method: 'POST',
+    body: { question },
+    headers: authHeaders(token),
+  });
+}
+
+export function getInningsSummaries(matchId, signal) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/summaries`, { signal });
+}

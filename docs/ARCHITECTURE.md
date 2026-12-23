@@ -1,6 +1,8 @@
 # Krikbuzz Live — Architecture
 
-Last updated: 2026-12-22 (Phase 1)
+Last updated: 2026-12-22 (Phases 1–7, G2, PWA and G1 bridge implemented locally)
+
+> **Implementation status:** 225/225 local tests pass. Live Supabase/Redis/two-instance deployment verification is blocked on credentials. Phase labels below describe the code that shipped.
 
 This document separates what is **implemented now** from what is **designed for later phases**. Nothing below is claimed as working until the requirement tracker records test evidence.
 
@@ -111,7 +113,7 @@ client/src/
 - Heartbeat ping/pong detects dead sockets (30 s interval). `maxPayload` is 16 KB; per-message deflate is disabled.
 - A client JSON `{ "type": "ping" }` receives `{ "type": "pong" }`. No ball events are emitted yet — there is no simulator in Phase 1.
 
-### Phase 4 design: subscribe, buffer, replay, flush
+### Implemented in Phase 4: subscribe, buffer, replay, flush
 
 The replay/live handoff must not lose the race between "read history" and "start receiving live events":
 
@@ -132,7 +134,7 @@ The client persists `lastSeq` (localStorage, keyed by match), passes it as `sinc
 
 ## 4. Scoring engine and transactional delivery
 
-Planned for Phase 3 in `server/src/services/scoring` and `server/src/repositories`.
+Implemented in Phase 3 in `server/src/services/scoring` and `server/src/repositories`.
 
 `commitDelivery(matchId, deliveryInput, { source })` is the **only** write path for a delivery. Both the automatic simulator and the admin `POST /api/matches/:id/simulate` endpoint call it — there is no separate scoring implementation for manual simulation.
 
@@ -165,7 +167,7 @@ Sequences never reset: they live on `matches.last_seq` and `balls.seq`; the next
 
 ## 5. Simulator design
 
-Planned for Phase 3. Requirements from the authoritative override: at least one committed delivery every 2500 ms (max gap 3 s), deadline-based scheduling, no overlap, resilient to DB errors, no duplicates, distributed single writer.
+Implemented in Phase 3. Requirements from the authoritative override: at least one committed delivery every 2500 ms (max gap 3 s), deadline-based scheduling, no overlap, resilient to DB errors, no duplicates, distributed single writer.
 
 - **Deadline scheduler, not `setInterval`:** keep `nextDeadline`. Sleep until `nextDeadline`, generate and commit a delivery, then set `nextDeadline = Math.max(nextDeadline + interval, Date.now())` (or schedule relative to the previous scheduled deadline to avoid drift). A single-flight guard prevents overlapping runs.
 - **Single writer across instances:** a dedicated pooled connection acquires `pg_try_advisory_lock(lockKey)` for `demo` and holds it for the process lifetime. Only the lock holder runs the simulator. If the connection drops, the lock is released; the instance retries acquisition and re-reads state from PostgreSQL. The admin simulate endpoint does not need the simulator lock — it uses the `matches` row lock inside `commitDelivery` — so manual and automatic balls serialise safely on the row lock.
@@ -175,7 +177,7 @@ Planned for Phase 3. Requirements from the authoritative override: at least one 
 
 ## 6. AI architecture
 
-Planned for Phases 6–7. Strict provider separation:
+Implemented in Phases 6–7 plus G2. Strict provider separation:
 
 | Concern | Provider | Env |
 |---|---|---|
@@ -218,7 +220,7 @@ server/src/ai/
 
 ## 7. Predictions architecture
 
-Planned for Phase 5.
+Implemented in Phase 5.
 
 - Target is determined server-side from the current `game_no`, innings and next over. Allowed: next over of the active innings, plus the exception **innings 2, over 1 while innings 1 is active**. Never over 21, never a started/completed over, never an arbitrary future over.
 - A prediction is inserted in a transaction only if the target over has not started (no delivery for that target over) and no prediction exists for `(user_id, match_id, game_no, innings, over)`; the unique constraint is the final guard against concurrent duplicates.
@@ -244,7 +246,7 @@ Implemented in Phase 2:
 - Zod validation on all auth bodies, parameterised SQL only, generic client errors on unexpected 5xx, in-memory per-IP limits on signup/login, and secret-safe logging/CLI output.
 - Auth UI stores the session in localStorage and re-verifies it via `/api/auth/me`, clearing invalid/forbidden sessions.
 
-Planned for later phases: chat/prediction/AI rate limits that do not block 50 WebSocket clients or shared-IP public GETs, fail-closed moderation, and no AI keys in the frontend bundle.
+Implemented: chat (5/10 s per user), Ask (20/60 s per user) and auth limits, validation before chat throttling, fail-closed moderation, our own CSP/Helmet headers, and no AI keys in the frontend bundle. Public GETs and WebSocket upgrades avoid restrictive shared-IP limits so 50 load-test clients can connect.
 
 ## 9. Deployment and scale-out
 

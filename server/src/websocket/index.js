@@ -1,10 +1,12 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { MatchHub } from './hub.js';
+import { toBallEvent } from '../services/scoring/commitDelivery.js';
 import { logger as defaultLogger } from '../utils/logger.js';
 
 const MATCH_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const HEARTBEAT_INTERVAL_MS = 30_000;
+const REPLAY_BATCH_SIZE = 500;
 const STATUS_TEXT = {
   400: 'Bad Request',
   404: 'Not Found',
@@ -64,11 +66,45 @@ function safeSend(ws, payload) {
   return true;
 }
 
+function rowToBallEvent(row) {
+  if (row && row.over_number !== undefined) return toBallEvent(row);
+  return {
+    type: 'ball',
+    seq: row.seq,
+    matchId: row.match_id,
+    game_no: row.game_no,
+    innings: row.innings,
+    over: row.over,
+    ball: row.ball,
+    batter: row.batter,
+    bowler: row.bowler,
+    runs: row.total_runs ?? row.runs,
+    batter_runs: row.batter_runs,
+    extras: row.extra_runs,
+    total_runs: row.total_runs ?? row.runs,
+    wicket: row.is_wicket,
+    wicket_type: row.wicket_type,
+    commentary: row.commentary,
+    created_at: row.created_at,
+  };
+}
+
+function compareBufferedEvents(left, right) {
+  const leftSeq = typeof left?.seq === 'number' ? left.seq : Number.MAX_SAFE_INTEGER;
+  const rightSeq = typeof right?.seq === 'number' ? right.seq : Number.MAX_SAFE_INTEGER;
+  return leftSeq - rightSeq;
+}
+
 export function attachWebSocketServer(
   httpServer,
-  { logger = defaultLogger, heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS } = {},
+  {
+    logger = defaultLogger,
+    heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+    hub = new MatchHub(),
+    matchesRepository = null,
+    replayBatchSize = REPLAY_BATCH_SIZE,
+  } = {},
 ) {
-  const hub = new MatchHub();
   const wss = new WebSocketServer({
     noServer: true,
     clientTracking: false,
@@ -84,17 +120,102 @@ export function attachWebSocketServer(
       return;
     }
 
-    try {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit('connection', ws, req, parsed);
-      });
-    } catch (error) {
-      logger.error('WebSocket upgrade failed', { error });
-      socket.destroy();
+    const proceed = () => {
+      if (socket.destroyed) return;
+      try {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit('connection', ws, req, parsed);
+        });
+      } catch (error) {
+        logger.error('WebSocket upgrade failed', { error });
+        socket.destroy();
+      }
+    };
+
+    if (matchesRepository && typeof matchesRepository.findMatch === 'function') {
+      matchesRepository
+        .findMatch(parsed.matchId)
+        .then((match) => {
+          if (!match) {
+            rejectUpgrade(socket, 404, 'Match not found');
+            return;
+          }
+          proceed();
+        })
+        .catch((error) => {
+          logger.error('WebSocket match validation failed', { error });
+          rejectUpgrade(socket, 503, 'Match service unavailable');
+        });
+      return;
     }
+
+    proceed();
   };
 
   httpServer.on('upgrade', onUpgrade);
+
+  async function fetchReplayBatch(matchId, cursor) {
+    if (!matchesRepository) return [];
+    if (typeof matchesRepository.listRawBallsSince === 'function') {
+      const rows = await matchesRepository.listRawBallsSince(matchId, cursor, {
+        limit: replayBatchSize,
+      });
+      return rows ?? [];
+    }
+    if (typeof matchesRepository.listBallsSince === 'function') {
+      const rows = await matchesRepository.listBallsSince(matchId, cursor, {
+        limit: replayBatchSize,
+      });
+      return rows ?? [];
+    }
+    return [];
+  }
+
+  async function runReplay(client) {
+    try {
+      let cursor = client.lastSentSeq;
+      while (client.ws.readyState === WebSocket.OPEN) {
+        const rows = await fetchReplayBatch(client.matchId, cursor);
+        if (rows.length === 0) break;
+
+        for (const row of rows) {
+          if (client.ws.readyState !== WebSocket.OPEN) return;
+          const event = rowToBallEvent(row);
+          if (event.seq <= client.lastSentSeq) continue;
+          if (!safeSend(client.ws, event)) return;
+          client.lastSentSeq = event.seq;
+          cursor = event.seq;
+        }
+
+        if (rows.length < replayBatchSize) break;
+      }
+
+      if (client.ws.readyState !== WebSocket.OPEN) return;
+
+      const buffered = Array.isArray(client.buffer) ? client.buffer.splice(0) : [];
+      buffered.sort(compareBufferedEvents);
+      for (const payload of buffered) {
+        if (client.ws.readyState !== WebSocket.OPEN) return;
+        if (payload?.type === 'ball' && payload.seq <= client.lastSentSeq) continue;
+        if (!safeSend(client.ws, payload)) return;
+        if (payload?.type === 'ball') client.lastSentSeq = payload.seq;
+      }
+
+      client.replaying = false;
+    } catch (error) {
+      logger.error('WebSocket replay failed', {
+        matchId: client.matchId,
+        since: client.since,
+        message: error?.message,
+      });
+      client.replaying = false;
+      try {
+        client.ws.close(1011, 'Replay failed');
+      } catch {
+        client.ws.terminate();
+      }
+    }
+  }
 
   wss.on('connection', (ws, req, info = parseSocketQuery(req.url)) => {
     if (!info.ok) {
@@ -108,6 +229,9 @@ export function attachWebSocketServer(
       since: info.since,
       isAlive: true,
       connectedAt: Date.now(),
+      replaying: Boolean(matchesRepository),
+      buffer: [],
+      lastSentSeq: info.since,
     };
 
     const connections = hub.add(info.matchId, client);
@@ -116,6 +240,8 @@ export function attachWebSocketServer(
       since: info.since,
       connections,
     });
+
+    if (client.replaying) void runReplay(client);
 
     ws.on('pong', () => {
       client.isAlive = true;

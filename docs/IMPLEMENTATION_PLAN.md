@@ -1,6 +1,6 @@
 # Krikbuzz Live — Implementation Plan
 
-Last updated: 2026-12-22 (Phase 2 implemented; live Supabase and deployment verification blocked)
+Last updated: 2026-12-22 (Phase 3 implemented and locally verified; live Supabase and deployment verification blocked)
 Deadline: 27 December 2026, 23:59 IST · Feature freeze: 26 December 2026
 
 Only one phase is executed at a time. A phase is complete only when its tests pass, the build works, the deployed URL is verified (when deployment credentials are available), and `REQUIREMENTS.md` is updated with evidence. No optional feature starts while a mandatory requirement is failing.
@@ -72,22 +72,30 @@ Verification:
 
 Blockers: real Supabase project credentials (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`), `ADMIN_EMAIL`/`ADMIN_PASSWORD`, and hosting credentials are required for end-to-end verification and deployment. Check Supabase region and select matching hosting region.
 
-### Phase 3 — Scoring engine, simulator, lifecycle, scoreboard — NOT STARTED
+### Phase 3 — Scoring engine, simulator, lifecycle, scoreboard — IMPLEMENTED (locally verified; live simulator/public deployment BLOCKED)
 
-Scope:
+Delivered:
 
-1. Pure scoring module + unit tests for every delivery type (dot, 1, 2, 3, 4, 6, wide, no-ball, bye, leg-bye, wicket, run out), legal balls, overs notation, run rate, extras, batter/bowler stats.
-2. `commitDelivery(matchId, deliveryInput)` transactional engine (row lock, seq allocation, insert, score update, over completion, prediction settlement hook, innings/game transitions, void hook, `last_seq`, commit, post-commit event publication). Shared by simulator and admin simulate.
-3. Simulator for `demo`: 2500 ms deadline-based scheduling, non-overlap, advisory-lock single writer, rollback-safe retries, committed-timestamp gap monitoring, weighted outcomes, 2 innings × 20 overs, automatic new games, forever loop, restart recovery without seq reset.
-4. `GET /api/matches` complete snapshot per override #2; `GET /api/matches/:id/balls?since=<seq>`.
-5. Admin seed/admin simulate endpoint wiring where auth is available; admin simulate commits exactly one ball via `commitDelivery`.
-6. Match centre scoreboard UI (teams, score, overs, run rate, batters, bowlers, recent balls, innings/game, status) with loading/empty/error states.
-7. Tests: scoring units, transaction rollback/no-advance, concurrent writes, sequence persistence, lifecycle transitions, simulator cadence and duplicate prevention.
-8. Deploy and verify simulator running on public URL.
+- Pure scoring module `server/src/services/scoring/rules.js`: delivery validation for dot/runs/4/6/wide/no-ball/bye/leg-bye/wickets/run-out, overs notation, run rate, scorecard batter/bowler derivation, weighted templates, prediction bucket helpers.
+- Transactional `server/src/services/scoring/commitDelivery.js`: `SELECT ... FOR UPDATE` on match, monotonic `seq`, ball insert with template commentary, innings totals, over completion, prediction settlement (10/3/0, extras, idempotent pending→scored), 10-wicket/120-ball/chase-target innings end, swapped innings 2, completed game + next game creation, pending prediction voiding, post-commit publish and hooks.
+- `server/src/repositories/matches.repository.js`: match snapshots (game/innings/teams/scorecard/batters/bowlers/recent balls/`last_seq`), balls-since query and active state for simulation.
+- Simulator: weighted squad-based generator, deadline scheduler (2500 ms default, single-flight, retry backoff, lock ping/reacquire, committed-timestamp gap monitoring), `pg_try_advisory_lock` session lock adapter.
+- Routes: `GET /api/matches`, `GET /api/matches/:id/balls?since=`, admin-only `POST /api/matches/:id/simulate` sharing `commitDelivery` and publishing after commit; runtime/wiring and graceful simulator stop.
+- Frontend: `useMatches` 4 s snapshot polling, scoreboard (teams, score, overs, run rate, recent balls, labelled batting/bowling tables), loading/empty/error+retry/stale states.
+- Tests: `scoring.test.js` (25), `simulator.test.js` (7), `advisoryLock.test.js` (5), `scoring.integration.test.js` (10), `matchCentre.test.jsx` (4), existing suites updated.
 
-Exit gate: M2 VERIFIED; admin simulation access test passes for admin and fails for fan.
+Verification:
 
-### Phase 4 — WebSocket fan-out, replay, client live feed — NOT STARTED
+- `npm test`: **171/171 tests pass across 16 files**.
+- `npm run build`: Vite production build succeeds (`client/dist`: HTML 0.74 kB, CSS 20.02 kB, JS 286.06 kB).
+- Production smoke with dummy-format env and `SIMULATOR_ENABLED=false`: **8/8 checks pass**.
+- Exit gate: M2 **IMPLEMENTED** and locally verified in PGlite + HTTP tests; admin simulate access test passes locally (admin 201/fan 403). M2 cannot be VERIFIED until live Postgres/public deployment checks run.
+
+Blockers: live Supabase Postgres (row-lock/advisory-lock behaviour and real simulator cadence) and public deployment are blocked on credentials.
+
+### Phase 4 — WebSocket fan-out, replay, client live feed — IMPLEMENTED LOCALLY (public 50-client test BLOCKED)
+
+Implemented: match lookup validation on upgrade, ping/pong, `GET /api/matches/:id/balls?since=` batching, replay buffering/dedupe/high-water mark in `server/src/websocket/index.js`, origin-deduped client reconnect and gap backfill in `useMatchSocket`, feed/commentary/chat/leaderboard/summary handlers in `MatchCentreSection`. Local tests: `tests/websocket/socket.test.js` (11), `tests/websocket/replay.test.js` (3, including 50 clients under 1 s locally), `tests/frontend/liveFeed.test.jsx` (2). Public URL 50-client measurements remain blocked.
 
 Scope:
 
@@ -100,7 +108,9 @@ Scope:
 
 Exit gate: M3 VERIFIED only after public test passes; diagnose/fix/redeploy/repeat if it fails.
 
-### Phase 5 — Predictions and leaderboard — NOT STARTED
+### Phase 5 — Predictions and leaderboard — IMPLEMENTED
+
+Implemented: `services/predictions.service.js`, routes target/me/create/leaderboard in `routes/matches.routes.js`, `onOverComplete` leaderboard broadcast, `PredictionPanel`, `LeaderboardPanel` and API helpers. Tests: `tests/integration/predictions.integration.test.js` (3), `tests/frontend/predictions.test.jsx` (3).
 
 Scope:
 
@@ -112,7 +122,9 @@ Scope:
 
 Exit gate: M4 VERIFIED.
 
-### Phase 6 — Fan chat and AI moderation — NOT STARTED
+### Phase 6 — Fan chat and AI moderation — IMPLEMENTED (real Groq calls BLOCKED)
+
+Implemented: `ai/groqModeration.service.js` (strict parser, timeout, fail-closed), `services/chat.service.js` (validation, match check, moderation before persistence, quota 5/10 s per user), chat routes with body validation before limiter, `ChatPanel`. Tests: `tests/unit/groqModeration.test.js` (4), `tests/integration/chat.integration.test.js` (3), `tests/frontend/chat.test.jsx` (3).
 
 Scope:
 
@@ -123,7 +135,9 @@ Scope:
 
 Exit gate: M5 VERIFIED.
 
-### Phase 7 — AI commentary and Ask the Match — NOT STARTED
+### Phase 7 — AI commentary and Ask the Match — IMPLEMENTED (real Gemini calls BLOCKED)
+
+Implemented: `ai/templateCommentary.service.js` re-exported by `rules.js`, `ai/geminiCommentary.service.js`, `services/commentary.service.js` (post-commit, per-over, seq validation, template-only update, bounded retry, no-subscriber skip), `ai/geminiAsk.service.js`, `services/ask.service.js` (8 grounded intents, deterministic fallback/refusal, 20/60 s quota), `AskPanel` and feed commentary replacement. Tests: `tests/unit/aiCommentary.test.js` (6), `tests/unit/askFacts.test.js` (3), `tests/integration/aiCommentary.integration.test.js` (4), `tests/integration/ask.integration.test.js` (3), `tests/frontend/ask.test.jsx` (3).
 
 Scope:
 
@@ -135,7 +149,9 @@ Scope:
 
 Exit gate: M6 VERIFIED; M7 verified across all screens; full mandatory regression pass.
 
-### Phase 8 — Verification, optional features, final hardening — NOT STARTED
+### Phase 8 — Verification, optional features, final hardening — IMPLEMENTED LOCALLY (live checks BLOCKED)
+
+Implemented after mandatory code: G2 innings summaries (`ai/geminiInningsSummary.service.js`, `services/inningsSummary.service.js`, `GET /:id/summaries`, `InningsSummaryPanel`), PWA (`manifest.webmanifest`, `sw.js`, icons, service-worker registration, localStorage offline snapshot + stale indicator), and G1 Redis bridge (`websocket/redisBridge.js`, `MatchHub` remote presence, optional `REDIS_URL` wiring, local fallback). Tests: `inningsSummary.integration.test.js` (3), `inningsSummary.test.jsx` (3), `pwaAssets.test.js` (3), `offlineScorecard.test.jsx` (3), `redisBridge.test.js` (2). Full suite: 225/225 across 33 files; build passes. Live deployment, real Redis server, real AI calls and manual browser PWA acceptance remain blocked.
 
 Order (override #11):
 

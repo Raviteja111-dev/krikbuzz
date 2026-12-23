@@ -1,6 +1,6 @@
 # Krikbuzz Live — Walkthrough Notes
 
-Last updated: 2026-12-22 (Phase 1). Sections marked **Planned** describe the committed design; final implementation details and measurements will be filled in as Phases 2–8 are verified.
+Last updated: 2026-12-22 (Phases 1–7, G2, PWA and G1 bridge implemented locally; 225/225 tests pass). Live Supabase/Redis/AI and public-URL checks remain blocked on credentials.
 
 ## Q1. How does a reconnecting fan receive missed balls?
 
@@ -16,7 +16,7 @@ Last updated: 2026-12-22 (Phase 1). Sections marked **Planned** describe the com
 6. The client also detects gaps (`incoming seq > lastSeq + 1`) and fills them via `GET /api/matches/:id/balls?since=<lastSeq>`. Reconnects use exponential backoff.
 7. `since=0` always works for a cold client. After an initial `GET /api/matches` snapshot the client uses `last_seq` from that snapshot instead of unnecessarily replaying from 0.
 
-**Status:** Phase 1 implements `/ws` upgrade validation, a per-match hub, heartbeat and ping/pong (11 WebSocket tests). Buffering/replay/broadcast and the client reconnect logic are Phase 4; the public-URL 50-client reconnect test must pass before M3 is marked VERIFIED.
+**Status:** implemented in `server/src/websocket/index.js` and `client/src/hooks/useMatchSocket.js`. Evidence: `tests/websocket/socket.test.js` (11), `tests/websocket/replay.test.js` (3, including 50 local clients receiving every ball under 1 s), `tests/frontend/liveFeed.test.jsx` (2). The mandatory public-URL 50-client reconnect test remains blocked on deployment.
 
 ## Q2. How do you stop the AI from inventing statistics?
 
@@ -30,7 +30,9 @@ Last updated: 2026-12-22 (Phase 1). Sections marked **Planned** describe the com
 - **Commentary:** every ball immediately stores deterministic template commentary generated from the delivery fields (runs, extra, wicket). After an over completes, one Gemini batch request receives only that over's delivery data and must return text mapped to exact `seq` values. The response is validated (every requested seq at most once, no unknown seq, non-empty text); only the `commentary` text is updated, never runs/wickets/extras/overs/seq. Each change is published as a separate `{type:"commentary", seq, text}` event and the ball event is not rebroadcast. On any Gemini failure, timeout, 429 or malformed JSON, the stored template stays and future deliveries are unaffected; bounded retries prevent duplicate/conflicting updates.
 - **Moderation** uses Groq, not Gemini, and is fail-closed: blocked → 422; provider unavailable → 503; unmoderated content is never stored or broadcast.
 
-**Status:** provider separation, env variables and templates are designed; implementation is Phase 6 (moderation) and Phase 7 (commentary/Ask).
+- **Innings summaries (G2):** facts and template are computed deterministically from stored innings/balls; Gemini may only return a short summary plus exactly 3 highlights, and every numeric token is validated against the fact object. Invalid output or provider failure falls back to the template; persistence is idempotent per `(match_id, game_no, innings)`.
+
+**Status:** implemented and locally tested — `groqModeration.test.js` (4), `aiCommentary.test.js` (6), `askFacts.test.js` (3), `chat.integration.test.js` (3), `aiCommentary.integration.test.js` (4), `ask.integration.test.js` (3), `inningsSummary.integration.test.js` (3). Real provider calls remain unverified because `GROQ_API_KEY`/`GEMINI_API_KEY` are missing.
 
 ## Q3. What breaks first at 100,000 fans?
 
@@ -43,7 +45,9 @@ Last updated: 2026-12-22 (Phase 1). Sections marked **Planned** describe the com
 5. **AI quotas and background jobs:** Gemini commentary batches, Ask the Match and innings summaries are queued off the live path; provider rate limits will throttle them before the live feed, which is why the live feed never waits on AI.
 6. **Reconnect storms:** a network blip can cause 100k clients to reconnect at once, creating simultaneous auth/query bursts; exponential backoff with jitter and bounded replay batches are essential.
 
-**Scaling strategy:** horizontally scale stateless Node instances behind a load balancer (terminating TLS/WebSocket at the proxy); use Redis Pub/Sub (or a broker such as NATS/Kafka for higher throughput) to fan out committed events across instances; keep exactly one simulator writer per match via a PostgreSQL advisory lock (or a separate writer service) and publish after commit; scale Postgres vertically/add read replicas and cache match snapshots and recent balls; serve replay from indexed `(match_id, seq)` keyset queries in bounded batches; add per-connection backpressure and load-shedding policies; move AI calls to separate workers with quotas and fallbacks; load-test at each tier and measure actual limits instead of extrapolating from 50 clients. G1 (two instances with Redis Pub/Sub) is only claimed if the two-instance test is actually run and passes.
+**Scaling strategy:** horizontally scale stateless Node instances behind a load balancer (terminating TLS/WebSocket at the proxy); use Redis Pub/Sub (or a broker such as NATS/Kafka for higher throughput) to fan out committed events across instances; keep exactly one simulator writer per match via a PostgreSQL advisory lock (or a separate writer service) and publish after commit; scale Postgres vertically/add read replicas and cache match snapshots and recent balls; serve replay from indexed `(match_id, seq)` keyset queries in bounded batches; add per-connection backpressure and load-shedding policies; move AI calls to separate workers with quotas and fallbacks; load-test at each tier and measure actual limits instead of extrapolating from 50 clients. G1 (two instances with Redis Pub/Sub) is only claimed if a two-instance test is actually run and passes: locally, `tests/websocket/redisBridge.test.js` runs two real HTTP/WS instances connected through a RESP-compatible Redis broker and verifies cross-instance ball/chat/leaderboard fan-out, no duplicate delivery, remote presence counts, and local-only fallback when Redis is unreachable. A live Redis server and two deployed instances still need verification.
+- **How does offline scorecard work?** The service worker caches only the app shell and hashed static assets, never `/api` or `/ws`. `useMatches` stores the latest successful public `/api/matches` snapshot in localStorage; when the browser is offline and refresh fails, the last snapshot renders with an explicit offline stale indicator. Online errors remain errors. The service worker registers only in production builds.
+- **Single simulator writer with multiple app instances:** every instance can serve HTTP/WS and run AI jobs, but the simulator's session-level PostgreSQL advisory lock ensures only one instance commits balls; the writer publishes to Redis and all instances fan out to their local WebSocket clients.
 
 ## Additional likely questions (quick notes)
 

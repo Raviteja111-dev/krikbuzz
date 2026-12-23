@@ -3,25 +3,45 @@ import { createApp } from './app.js';
 import { getConfig } from './config/env.js';
 import { createRuntime } from './runtime.js';
 import { attachWebSocketServer } from './websocket/index.js';
+import { MatchHub } from './websocket/hub.js';
 import { createLogger } from './utils/logger.js';
 
 async function main() {
   let config;
   let logger;
   let runtime;
+  const hub = new MatchHub();
 
   try {
     config = getConfig();
     logger = createLogger({ level: process.env.LOG_LEVEL || 'info' });
-    runtime = createRuntime({ config, logger });
+    runtime = createRuntime({ config, logger, hub });
   } catch (error) {
     console.error(error.message);
     process.exit(1);
   }
 
-  const app = createApp({ config, logger, authService: runtime.authService });
+  const app = createApp({
+    config,
+    logger,
+    authService: runtime.authService,
+    matchesService: runtime.matchesRepo,
+    simulationService: runtime.simulationService,
+    predictionService: runtime.predictionService,
+    chatService: runtime.chatService,
+    askService: runtime.askService,
+    inningsSummaryService: runtime.inningsSummaryService,
+  });
   const server = http.createServer(app);
-  const ws = attachWebSocketServer(server, { logger });
+  const ws = attachWebSocketServer(server, {
+    logger,
+    hub,
+    matchesRepository: runtime.matchesRepo,
+  });
+
+  if (runtime.redisBridge) {
+    await runtime.startRealtime();
+  }
 
   server.on('error', (error) => {
     logger.error('HTTP server error', { error });
@@ -33,6 +53,7 @@ async function main() {
       port: config.PORT,
       nodeEnv: config.NODE_ENV,
     });
+    runtime.startSimulator();
   });
 
   let shuttingDown = false;
@@ -48,6 +69,7 @@ async function main() {
     forceTimer.unref();
 
     try {
+      await runtime.stopSimulator();
       await ws.close();
       await new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

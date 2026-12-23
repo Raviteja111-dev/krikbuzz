@@ -1,10 +1,12 @@
 # Krikbuzz Live — Deployment
 
-Last updated: 2026-12-22 (Phase 1)
+Last updated: 2026-12-22 (through Phase 8 local implementation)
 
 ## 1. Current deployment status
 
 **BLOCKED — no public URL yet.**
+
+Local status (22 Dec 2026): `npm run build` succeeds with PWA assets; 225/225 tests pass across 33 files; the dummy-env local production server passes all 9/9 smoke checks (including PWA assets and WebSocket ping/pong). Real-database behavior (simulator, replay, auth against live Supabase) still requires credentials.
 
 The build environment has no hosting provider credentials or CLI:
 
@@ -16,7 +18,7 @@ The application itself is production-ready locally:
 
 - `npm run build` builds the React SPA into `client/dist`.
 - `npm start` (or `NODE_ENV=production node server/src/server.js`) serves frontend, REST API and WebSocket from one port.
-- `npm run smoke -- <BASE_URL>` passes 6/6 checks in production mode (health, SPA root, SPA fallback, API JSON 404, immutable hashed asset, WebSocket ping/pong).
+- `npm run smoke -- <BASE_URL>` covers health, SPA root/fallback, API JSON 404, auth 401/400, immutable hashed asset, PWA manifest/service worker/icons and WebSocket ping/pong (9 checks; dummy-env local run passes 9/9, live-DB replay/simulator still require credentials).
 
 To unblock deployment, provide an always-on hosting account/token (recommended: Railway) with permission to create a service and set environment variables. No free tier that sleeps or suspends the process is acceptable because the simulator must run continuously.
 
@@ -85,12 +87,12 @@ Copy `.env.example` and configure per environment. Never commit `.env`; never ex
 | `SUPABASE_ANON_KEY` | Phase 2 runtime | Backend sign-in client; publishable/anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Phase 2 runtime | Backend admin client only (user creation/verification, seed script); never sent to browser |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Phase 2 seed script | Used only by `npm run seed:admin`; never printed |
-| `GROQ_API_KEY`, `GROQ_MODERATION_MODEL` | Phase 6 | Chat moderation only |
-| `GEMINI_API_KEY`, `GEMINI_COMMENTARY_MODEL`, `GEMINI_ASK_MODEL` | Phase 7 | Ball commentary and Ask the Match only |
+| `GROQ_API_KEY`, `GROQ_MODERATION_MODEL` | Phase 6 (optional key) | Chat moderation only; missing/outage fails closed with 503 |
+| `GEMINI_API_KEY`, `GEMINI_COMMENTARY_MODEL`, `GEMINI_ASK_MODEL` | Phase 7/G2 (optional key) | Ball commentary, Ask phrasing and innings summaries only; fallback to templates when unavailable |
 | `SIMULATOR_ENABLED=true` | Phase 3 | Demo simulator toggle |
 | `SIMULATOR_INTERVAL_MS=2500` | Phase 3 | Validated range 500–3000 ms; default 2500 ms |
 | `AI_COMMENTARY_ENABLED`, `AI_MODERATION_ENABLED` | Phase 6/7 | Feature toggles |
-| `REDIS_URL` | G1 (optional) | Only if Redis Pub/Sub scale-out is implemented and tested |
+| `REDIS_URL` | G1 (optional) | Enables Redis Pub/Sub bridge (`krikbuzz:events` / `krikbuzz:presence`) for multi-instance fan-out; without it delivery is local-only. Redis unavailable ⇒ graceful local fallback |
 
 `CRICKET_API_KEY` and `CRICKET_API_BASE` are intentionally removed per authoritative override #9.
 
@@ -131,6 +133,17 @@ Secrets are validated at startup with Zod; invalid configuration fails fast with
 | Public signup/login with real Supabase Auth | NOT RUN — blocked on credentials |
 | Public deployment | NOT RUN — blocked |
 
+### Local Phase 8 verification log
+
+| Check | Result |
+|---|---|
+| Full test suite | PASS locally — 225/225 across 33 files (PGlite, fake AI, two-instance Redis-protocol bridge, jsdom) |
+| Production build | PASS locally — Vite 6.4.6; HTML 1.08 kB, CSS 22.28 kB, JS 311.96 kB; manifest/SW/icons emitted |
+| Local smoke with dummy-format DB/Supabase env | PASS — 9/9 checks (health, SPA root/fallback, API 404, auth 401/400, hashed JS asset, PWA manifest/SW/icon, WS ping/pong) |
+| Local smoke with real DB (simulator/replay/auth) | NOT RUN — blocked on credentials |
+| Real Redis Pub/Sub across two deployed instances | NOT RUN — no Redis server or hosting credentials; two-instance fan-out/presence/fallback tested against a RESP broker |
+| Public PWA install/offline, real AI, public 50-client test | NOT RUN — blocked on deployment/credentials |
+
 ## 6. Production verification checklist (all phases)
 
 - [ ] Public homepage returns the built React SPA (200, `text/html`).
@@ -147,4 +160,7 @@ Secrets are validated at startup with Zod; invalid configuration fails fast with
 - [ ] SPA deep-link refresh works for client routes.
 - [ ] Graceful shutdown and restart recover cleanly.
 - [ ] Public 50-client load test results recorded (Phase 4, authoritative override #10).
-- [ ] Two-instance Redis Pub/Sub verified before claiming G1.
+- [ ] Real Redis Pub/Sub across two deployed instances verified (single simulator writer, cross-instance fan-out); local two-instance RESP-broker test passes.
+- [ ] PWA manifest/service worker installed; offline scorecard + stale indicator verified in a browser; no API/auth responses cached by the worker.
+- [ ] Real Groq moderation and Gemini commentary/Ask/summary calls verified with keys (fallback behavior tested locally).
+- [ ] Chat, Ask, predictions, leaderboard and innings-summary endpoints exercised on the public URL.

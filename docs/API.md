@@ -100,7 +100,7 @@ Protected routes require `Authorization: Bearer <token>`. The backend verifies t
 
 ## 3. Matches
 
-### `GET /api/matches` — Planned (Phase 3, complete snapshot per override #2)
+### `GET /api/matches` — Implemented (Phase 3)
 
 Public. Returns all matches including `demo` with a complete initial snapshot so the client never needs `since=0` after the first load.
 
@@ -141,7 +141,7 @@ Required fields: match metadata, current game number, current innings, current s
 
 Frontend initialization order: `GET /api/matches` → render scorecard snapshot → load recent balls → read `last_seq` → connect `/ws?matchId=demo&since=<last_seq>` → process subsequent events. `since=0` remains valid for clients with no saved snapshot/sequence.
 
-### `GET /api/matches/:id/balls?since=<seq>` — Planned (Phase 3)
+### `GET /api/matches/:id/balls?since=<seq>` — Implemented (Phase 3)
 
 Public. Returns every committed delivery with `seq > since`, ordered by increasing `seq` (default `since=0`).
 
@@ -174,7 +174,7 @@ Public. Returns every committed delivery with `seq > since`, ordered by increasi
 - `400` if `since` is not a non-negative integer; `404` for unknown match.
 - Large histories are served safely; the WebSocket replay fetches in bounded server-side batches and never omits a delivery. If a limit/pagination parameter is added, clients continue fetching until they reach the high-water mark.
 
-### `POST /api/matches/:id/simulate` — Planned (Phase 3/8, admin only)
+### `POST /api/matches/:id/simulate` — Implemented (Phase 3, admin only)
 
 Requires `Authorization: Bearer <admin token>`. Generates and commits **exactly one** delivery through the same `commitDelivery(matchId, deliveryInput)` transaction used by the automatic simulator, then publishes after commit.
 
@@ -196,7 +196,7 @@ Response `201`:
 
 ## 4. Predictions and leaderboard
 
-### `POST /api/matches/:id/predictions` — Planned (Phase 5)
+### `POST /api/matches/:id/predictions` — Implemented (Phase 5)
 
 Requires fan or admin token. Body:
 
@@ -235,11 +235,13 @@ Settlement (after the over completes, inside the scoring transaction): actual ov
 
 Voiding: if the innings/game ends before an eligible target over is bowled (e.g. all out in over 17 while over 18 was predicted), the prediction becomes `void` exactly once: 0 points, not counted as incorrect, visible in prediction history, never left pending.
 
-`GET /api/matches/:id/predictions/me` (planned convenience, optional) may return the authenticated fan's prediction history including `pending`, `scored`, `void` rows.
+`GET /api/matches/:id/predictions/me` — Implemented (Phase 5). Bearer fan; returns `{ "predictions": [...] }` with the authenticated fan's history (`pending`, `scored`, `void`) ordered by game desc, innings asc, over asc.
 
-### `GET /api/matches/:id/leaderboard` — Planned (Phase 5)
+`GET /api/matches/:id/predictions/target` — Implemented (Phase 5). Public; returns `{ "game_no": 1, "current_innings": 1, "targets": [{ "innings": 1, "over": 6 }, { "innings": 2, "over": 1 }] }`. `targets` is empty when no game is in progress or no legal over can still be bowled.
 
-Public. No private emails.
+### `GET /api/matches/:id/leaderboard` — Implemented (Phase 5)
+
+Public. No private emails. Cached with `Cache-Control: no-store`.
 
 ```json
 {
@@ -262,15 +264,15 @@ Void predictions are excluded from points and incorrect counts; `prediction_coun
 
 ## 5. Fan chat
 
-### `POST /api/matches/:id/chat` — Planned (Phase 6)
+### `POST /api/matches/:id/chat` — Implemented (Phase 6)
 
-Authenticated (fan or admin). Body:
+Authenticated fan (or admin through fan check). Body:
 
 ```json
 { "text": "What a fantastic shot!" }
 ```
 
-Flow: Zod validation (length limit) → per-user rate limit **5 messages per 10 seconds** → Groq moderation → persist → broadcast `chat` event to that match.
+Flow: auth → body validation (1–500 characters after trim) → per-user rate limit **5 messages per 10 seconds** → Groq moderation → persist → broadcast `chat` event to that match. Invalid bodies are rejected before consuming rate-limit quota.
 
 Response `201`:
 
@@ -294,15 +296,15 @@ Errors:
 - `429` — rate limit exceeded (6th message inside the 10 s window).
 - `503` — moderation provider unavailable (timeout, rate limit, invalid output, malformed response). Fail closed: never persisted, never broadcast, never silently approved.
 
-`GET /api/matches/:id/chat?limit=50` (planned) returns recent approved messages for initial load.
+`GET /api/matches/:id/chat?limit=50` — Implemented (Phase 6). Public. Returns `{ "messages": [...] }` with recent approved messages (limit 1–100, default 50), oldest-to-newest for initial load. `Cache-Control: no-store`.
 
 ---
 
 ## 6. Ask the Match
 
-### `POST /api/matches/:id/ask` — Planned (Phase 7)
+### `POST /api/matches/:id/ask` — Implemented (Phase 7)
 
-Authenticated (per-user AI quota applies). Body:
+Authenticated fan; per-user AI quota **20 questions per 60 seconds**. Body:
 
 ```json
 { "question": "Who is the top scorer?" }
@@ -321,13 +323,19 @@ Grounding contract:
 - Unsupported questions or insufficient data return a refusal such as `"I don't have enough match data to answer that yet."` — never an invented number.
 - If Gemini phrasing is unavailable, the server returns the deterministic phrasing of the verified facts (or a safe error if phrasing cannot be produced) without changing any statistic.
 
-Errors: `400` invalid question, `401` unauthenticated, `404` unknown match, `429` AI quota exceeded, `503` AI phrasing unavailable (with refusal/safe-error body).
+- Deterministic facts are computed first; Gemini is only asked to phrase those facts. If Gemini is unavailable, invalid or mentions any number absent from the facts, the deterministic phrasing is returned with HTTP 200. Refusals are also returned with HTTP 200 `{ "answer": "I don't have enough match data to answer that yet." }`.
+
+Errors: `400` invalid/too-long (>300) question, `401` unauthenticated, `404` unknown match, `429` AI quota exceeded. Ask never returns 503 for AI phrasing failure because deterministic fallback is always available.
+
+### `GET /api/matches/:id/summaries` — Implemented (Phase 8 / G2)
+
+Public. Returns `{ "summaries": [...] }` ordered by game then innings, each with `game_no`, `innings`, `summary`, `highlights` (exactly 3 strings), `generation_source` (`gemini` or `template`) and `created_at`. `404` for unknown match; `Cache-Control: no-store`. Summaries are generated off the live path when an innings ends, persisted once per match/game/innings and broadcast as `innings_summary` events.
 
 ---
 
 ## 7. WebSocket protocol
 
-### Connection — Foundation implemented (Phase 1); ball fan-out/replay planned (Phase 4)
+### Connection — Implemented (Phases 1 and 4)
 
 ```text
 ws(s)://<host>/ws?matchId=<id>&since=<seq>
@@ -341,7 +349,7 @@ ws(s)://<host>/ws?matchId=<id>&since=<seq>
 
 Client → server: `{ "type": "ping" }` → server replies `{ "type": "pong" }` (implemented foundation).
 
-### Ball event — Planned (Phase 4+)
+### Ball event — Implemented (Phases 3–4)
 
 Every committed delivery is sent to every connected client watching the match as one JSON message with `"type": "ball"` and a strictly increasing integer `seq` (monotonic per match across overs, innings, games and restarts):
 
@@ -369,7 +377,7 @@ Every committed delivery is sent to every connected client watching the match as
 
 `commentary` is always populated at commit time from the deterministic template. AI replacement arrives later as a separate `commentary` event; ball events are never rebroadcast to change commentary.
 
-### Replay/live handoff — Planned (Phase 4)
+### Replay/live handoff — Implemented (Phase 4)
 
 1. Server registers the socket for live delivery and buffers new events while replay runs.
 2. Server fetches committed balls with `seq > since` in bounded batches ordered by `seq ASC`.
@@ -377,7 +385,7 @@ Every committed delivery is sent to every connected client watching the match as
 4. After reaching the high-water mark, buffered live events are flushed in order, skipping any `seq` already sent during replay.
 5. Live broadcasting continues without gaps or duplicates.
 
-### Commentary update — Planned (Phase 7)
+### Commentary update — Implemented (Phase 7)
 
 After an over completes, Gemini batch commentary replaces stored template text per validated `seq`. Each changed ball emits:
 
@@ -387,7 +395,7 @@ After an over completes, Gemini batch commentary replaces stored template text p
 
 The client updates the commentary attached to `seq` (whether or not the original ball event was already rendered) and never treats it as a new delivery.
 
-### Chat event — Planned (Phase 6)
+### Chat event — Implemented (Phase 6)
 
 Broadcast only after moderation approval and successful persistence:
 
@@ -403,9 +411,31 @@ Broadcast only after moderation approval and successful persistence:
 }
 ```
 
-### Leaderboard event — Planned (Phase 5)
+### Leaderboard event — Implemented (Phase 5)
 
-Broadcast after prediction settlement when points change (shape finalised in Phase 5, e.g. `{ "type": "leaderboard", "matchId": "...", "leaderboard": [...] }`).
+Broadcast after prediction settlement when pending predictions were settled: `{ "type": "leaderboard", "matchId": "demo", "leaderboard": [...] }` with the same shape as `GET /:id/leaderboard`.
+
+### Innings summary event — Implemented (Phase 8 / G2)
+
+Broadcast once when an innings summary is stored:
+
+```json
+{
+  "type": "innings_summary",
+  "matchId": "demo",
+  "game_no": 1,
+  "innings": 1,
+  "summary": "Mumbai Strikers finished on 120/6 after 20 overs at 6.00 runs per over.",
+  "highlights": ["...", "...", "..."],
+  "generation_source": "gemini"
+}
+```
+
+Clients upsert by `game_no` + `innings` so live events replace fetched history without duplicates.
+
+### G1 Redis bridge events
+
+With `REDIS_URL` set, each instance broadcasts locally and publishes `{ "origin": "<instanceId>", "matchId": "...", "payload": <event> }` on `krikbuzz:events`; subscribers ignore their own origin and broadcast remote payloads to local sockets. Presence messages on `krikbuzz:presence` carry `{ "origin", "matchId", "count" }` to keep `hub.count` accurate across instances. If Redis is unavailable, delivery degrades to local-only without failing the live feed.
 
 ---
 
@@ -428,11 +458,17 @@ All API errors return JSON `{ "error": "..." }`:
 
 ---
 
-## 9. Rate-limit policy (planned)
+## 9. Rate-limit policy (implemented)
 
 - Auth endpoints: stricter per-IP/email limits aligned with Supabase.
-- Chat: 5 messages per user per 10 seconds.
-- Predictions: reasonable per-user limits; duplicate constraint enforced in DB.
-- Ask: per-user AI quota.
-- Public GETs (`/api/health`, `/api/matches`, `/api/matches/:id/balls`, leaderboard): generous limits that never block 50 test clients sharing one IP.
+- Chat: 5 messages per authenticated user per 10 seconds (body validation runs before the limiter).
+- Predictions: duplicate fan/target enforced by DB unique constraint; no restrictive general limiter blocking 50 load-test clients behind one IP.
+- Ask: 20 questions per authenticated user per 60 seconds.
+- Public GETs (`/api/health`, `/api/matches`, `/api/matches/:id/balls`, leaderboard, chat history, summaries): generous limits that never block 50 test clients sharing one IP.
 - WebSocket upgrades: dedicated validation, not the Express API rate limiter, and no restrictive per-IP connection cap that would block 50 clients behind one IP.
+
+## 10. PWA and offline behavior
+
+- `GET /manifest.webmanifest`, `GET /sw.js`, `GET /icons/icon-192.png`, `GET /icons/icon-512.png` are served from the built SPA as non-immutable (`no-cache`) assets.
+- Service worker: network-first for navigations (falls back to cached `/index.html`), cache-first for `/assets/*` and app-shell files; it never intercepts `/api/*` or `/ws` so auth/chat/API responses are never cached by the worker.
+- Offline scorecard: after a successful `GET /api/matches`, the client stores the public snapshot in localStorage (`krikbuzz.offline.matches.v1`). When `navigator.onLine === false` and refresh fails, the last snapshot is rendered with an explicit offline stale-data indicator; an empty successful response clears the cache. Online server errors are still shown as errors rather than masked by cached data.

@@ -94,6 +94,30 @@ async function main() {
     return `${assetPath} (${body.length} bytes)`;
   });
 
+  await check('PWA manifest, service worker and icons are served', async () => {
+    const manifestRes = await fetch(`${baseUrl}/manifest.webmanifest`);
+    const manifest = await manifestRes.json();
+    assert(manifestRes.status === 200, `manifest expected 200, got ${manifestRes.status}`);
+    assert(manifest.display === 'standalone', 'manifest display should be standalone');
+    assert(manifest.start_url === '/', 'manifest start_url should be /');
+    assert(Array.isArray(manifest.icons) && manifest.icons.length >= 2, 'manifest icons missing');
+    assert(homeHtml.includes('rel="manifest"'), 'index.html does not link the manifest');
+
+    const swRes = await fetch(`${baseUrl}/sw.js`);
+    const swBody = await swRes.text();
+    assert(swRes.status === 200, `service worker expected 200, got ${swRes.status}`);
+    assert(swBody.includes('krikbuzz-shell'), 'service worker cache name missing');
+
+    const iconRes = await fetch(`${baseUrl}/icons/icon-192.png`);
+    const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+    assert(iconRes.status === 200, `icon expected 200, got ${iconRes.status}`);
+    assert(
+      iconBytes.length > 8 && iconBytes[0] === 137 && iconBytes[1] === 80,
+      'icon is not a PNG',
+    );
+    return `${manifest.icons.length} icons, ${iconBytes.length} byte 192px icon`;
+  });
+
   await check('WebSocket /ws accepts connection and answers ping', async () => {
     const pong = await new Promise((resolve, reject) => {
       const socket = new WebSocket(`${wsBaseUrl}/ws?matchId=demo&since=0`);

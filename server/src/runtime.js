@@ -1,24 +1,172 @@
 import { createAuthService } from './services/auth.service.js';
 import { createProfilesRepository } from './repositories/profiles.repository.js';
+import { createMatchesRepository } from './repositories/matches.repository.js';
 import {
   createSupabaseAdminClient,
   createSupabaseAuthClient,
 } from './config/supabase.js';
 import { assertRuntimeConfig } from './config/env.js';
 import { createPool } from './db/pool.js';
+import { acquirePgSessionLock, SIMULATOR_LOCK_KEY } from './db/advisoryLock.js';
+import { createDeliveryService } from './services/scoring/commitDelivery.js';
+import { createSimulationService } from './services/scoring/generator.js';
+import { createPredictionService } from './services/predictions.service.js';
+import { createChatService } from './services/chat.service.js';
+import { createCommentaryService } from './services/commentary.service.js';
+import { createAskService } from './services/ask.service.js';
+import { createInningsSummaryService } from './services/inningsSummary.service.js';
+import { createGroqModerationService } from './ai/groqModeration.service.js';
+import { createGeminiCommentaryService } from './ai/geminiCommentary.service.js';
+import { createGeminiAskService } from './ai/geminiAsk.service.js';
+import { createGeminiInningsSummaryService } from './ai/geminiInningsSummary.service.js';
+import { createSimulator } from './services/simulator.js';
+import { createRedisEventBridge } from './websocket/redisBridge.js';
 import { logger as defaultLogger } from './utils/logger.js';
 
-export function createRuntime({ config, logger = defaultLogger } = {}) {
+export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
   assertRuntimeConfig(config);
 
   const pool = createPool(config);
   const adminClient = createSupabaseAdminClient(config);
   const authClient = createSupabaseAuthClient(config);
   const profilesRepo = createProfilesRepository(pool);
+  const matchesRepo = createMatchesRepository(pool);
   const authService = createAuthService({
     profilesRepo,
     adminClient,
     authClient,
+    logger,
+  });
+
+  const redisBridge = config.REDIS_URL
+    ? createRedisEventBridge({ url: config.REDIS_URL, hub, logger })
+    : null;
+
+  const publish = (matchId, payload) => {
+    if (redisBridge) {
+      redisBridge.publish(matchId, payload);
+      return;
+    }
+    hub?.broadcast(matchId, payload);
+  };
+
+  const predictionService = createPredictionService({
+    pool,
+    publish,
+    logger,
+  });
+
+  const moderationService = createGroqModerationService({
+    apiKey: config.GROQ_API_KEY,
+    model: config.GROQ_MODERATION_MODEL,
+    enabled: config.AI_MODERATION_ENABLED !== false,
+  });
+
+  const chatService = createChatService({
+    pool,
+    moderationService,
+    publish,
+  });
+
+  const geminiCommentaryService = createGeminiCommentaryService({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_COMMENTARY_MODEL,
+    enabled: config.AI_COMMENTARY_ENABLED !== false,
+  });
+
+  const commentaryService = createCommentaryService({
+    pool,
+    geminiService: geminiCommentaryService,
+    publish,
+    hub,
+    logger,
+  });
+
+  const geminiAskService = createGeminiAskService({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_ASK_MODEL,
+    enabled: config.AI_COMMENTARY_ENABLED !== false,
+  });
+
+  const askService = createAskService({
+    pool,
+    askAiService: geminiAskService,
+    logger,
+  });
+
+  const geminiInningsSummaryService = createGeminiInningsSummaryService({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_COMMENTARY_MODEL,
+    enabled: config.AI_COMMENTARY_ENABLED !== false,
+  });
+
+  const inningsSummaryService = createInningsSummaryService({
+    pool,
+    geminiService: geminiInningsSummaryService,
+    publish,
+    logger,
+  });
+
+  const hooks = {
+    onInningsEnd: async (context) => {
+      try {
+        await inningsSummaryService.processInningsEnd({
+          matchId: context.matchId,
+          gameNo: context.ballRow?.game_no,
+          innings: context.ballRow?.innings,
+        });
+      } catch (error) {
+        logger.warn('Innings summary job failed', {
+          matchId: context.matchId,
+          message: error?.message,
+        });
+      }
+    },
+    onOverComplete: async (context) => {
+      if (context.settledPredictions > 0) {
+        try {
+          await predictionService.broadcastLeaderboard(context.matchId);
+        } catch (error) {
+          logger.warn('Leaderboard broadcast failed', {
+            matchId: context.matchId,
+            message: error?.message,
+          });
+        }
+      }
+      try {
+        await commentaryService.processCompletedOver({
+          matchId: context.matchId,
+          gameNo: context.ballRow?.game_no,
+          innings: context.ballRow?.innings,
+          overNumber: context.ballRow?.over_number,
+        });
+      } catch (error) {
+        logger.warn('AI commentary job failed; templates retained', {
+          matchId: context.matchId,
+          message: error?.message,
+        });
+      }
+    },
+  };
+
+  const deliveryService = createDeliveryService({
+    pool,
+    logger,
+    publish,
+    hooks,
+  });
+
+  const simulationService = createSimulationService({
+    matchesRepository: matchesRepo,
+    deliveryService,
+  });
+
+  const simulator = createSimulator({
+    matchId: 'demo',
+    intervalMs: config.SIMULATOR_INTERVAL_MS,
+    enabled: config.SIMULATOR_ENABLED !== false,
+    simulateOnce: simulationService.simulateOnce,
+    acquireLock: () => acquirePgSessionLock(pool, SIMULATOR_LOCK_KEY),
     logger,
   });
 
@@ -27,8 +175,38 @@ export function createRuntime({ config, logger = defaultLogger } = {}) {
     adminClient,
     authClient,
     profilesRepo,
+    matchesRepo,
     authService,
+    deliveryService,
+    simulationService,
+    predictionService,
+    moderationService,
+    chatService,
+    commentaryService,
+    askService,
+    inningsSummaryService,
+    redisBridge,
+    simulator,
+    async startRealtime() {
+      if (!redisBridge) return false;
+      return redisBridge.start();
+    },
+    startSimulator() {
+      const started = simulator.start();
+      if (started) {
+        logger.info('Simulator scheduled', {
+          matchId: 'demo',
+          intervalMs: config.SIMULATOR_INTERVAL_MS,
+        });
+      }
+      return started;
+    },
+    stopSimulator() {
+      return simulator.stop();
+    },
     async close() {
+      await simulator.stop();
+      if (redisBridge) await redisBridge.close();
       await pool.end();
     },
   };

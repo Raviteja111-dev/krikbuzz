@@ -1,101 +1,96 @@
 # Krikbuzz Live
 
-A real-time cricket match centre built for match day: live scoreboard, ball-by-ball feed, over predictions, leaderboard, fan chat and grounded AI commentary / "Ask the Match". Mobile-first, one public URL, one Express service serving the React SPA, REST API and native WebSocket hub.
+A real-time cricket match centre built for match day: live scoreboard, ball-by-ball feed with commentary, over predictions, leaderboard, moderated fan chat, grounded AI "Ask the Match", AI innings summaries and an installable PWA with an offline scorecard. Mobile-first, one public URL, one Express service serving the React SPA, REST API and native WebSocket hub.
 
-> **Current status: Phase 2 implemented (database schema, Supabase auth, roles, admin seed, auth UI).** Live verification against a real Supabase project and the public deployment are blocked pending credentials; all local tests, production build and production-mode smoke checks (dummy-format env) pass. See `REQUIREMENTS.md` for the live requirement tracker and `docs/IMPLEMENTATION_PLAN.md` for the phase plan. Features beyond Phase 2 are planned and not claimed as implemented.
+> **Current status (22 Dec 2026): Phases 1–7 plus G2, PWA and G1 are implemented and locally tested — 225/225 tests pass across 33 files and the production build succeeds.** Live verification against real Supabase, Groq, Gemini and Redis, the public 50-client load test, and public deployment remain blocked pending credentials/hosting. See `REQUIREMENTS.md` for the requirement tracker and `docs/IMPLEMENTATION_PLAN.md` for the phase plan.
 
-## What is in Phase 1
+## Implemented features
 
-- **Monorepo foundation:** npm workspaces (`client`, `server`), root scripts, `.gitignore`, `.env.example`, Zod-validated environment.
-- **Server:** Express 4 + Helmet/CSP, JSON body limit and safe error handler, structured JSON logger with secret redaction, exact `GET /api/health` → `{ "status": "ok" }`, JSON 404 for unknown `/api/*`, `426` for plain `GET /ws`.
-- **Production frontend serving:** Express serves `client/dist` with immutable caching for hashed assets, no-cache HTML, SPA fallback for client routes, and no SPA HTML for API or failed WebSocket upgrades.
-- **WebSocket foundation:** native `ws` attached to the same HTTP server at `/ws?matchId=<id>&since=<seq>`; query validation, JSON upgrade rejection, per-match `MatchHub`, heartbeat, ping/pong, graceful close, 16 KB payload cap.
-- **Client:** React 19 + Vite 6 + Tailwind CSS 3 + React Router + Lucide. Mobile-first dark sports UI with brand header, hero, honest empty match state (no mock scores), feature grid, live API status card with retry, 404 page, skip link, focus-visible styles, reduced-motion support.
-- **Tests and tooling:** Vitest (node + jsdom), Supertest, `ws` integration tests, `scripts/smoke.mjs` production smoke test.
+- **Foundation (Phase 1):** npm workspaces (`client`, `server`), Zod-validated env, Express 4 + Helmet/CSP, structured logger with secret redaction, production static serving from `client/dist`, SPA fallback, native `ws` hub at `/ws?matchId=<id>&since=<seq>`, React 19 + Vite 6 + Tailwind CSS client shell.
+- **Database and auth (Phase 2):** `database/migrations/001_initial_schema.sql` and idempotent `database/seed.sql`; `pg.Pool` with session-pooler/direct Postgres enforcement (port 6543 rejected); Supabase Auth with role always read from `profiles`; `authenticate`/`requireFan`/`requireAdmin`; secret-safe idempotent `npm run seed:admin`; login/signup UI with persisted, re-verified sessions.
+- **Scoring and simulator (Phase 3):** pure scoring rules, transactional `commitDelivery` with `SELECT ... FOR UPDATE`, monotonic `seq`, all delivery types, over/innings/game lifecycle, max 20 overs, deadline-based 2500 ms simulator with session advisory lock and gap monitoring, `/api/matches` snapshot + balls history, admin `POST /api/matches/:id/simulate`.
+- **Realtime (Phase 4):** post-commit WebSocket fan-out for `ball`, `commentary`, `chat`, `leaderboard` and `innings_summary`; replay from `since` in bounded batches with live buffering, ascending dedupe and high-water mark; client auto-reconnect with exponential backoff, gap backfill via REST, connection indicator and cleanup.
+- **Predictions (Phase 5):** server-resolved over targets, row-locked submission, one prediction per fan per over, `10/3/0` scoring including extras, `void` settlement for unbowled overs, history, leaderboard and live broadcasts; prediction and leaderboard UI.
+- **Fan chat (Phase 6):** approved-message history, 5 messages / 10 s per-user quota, Groq moderation that fails closed (422 blocked, 503 outage), no persistence/broadcast of unmoderated text, realtime `chat` events and chat UI.
+- **AI commentary and Ask (Phase 7):** deterministic template commentary stored with every ball, off-path Gemini batch upgrade per completed over with strict seq validation and template fallback; grounded Ask with whitelisted intents, server-computed PostgreSQL facts, per-user quota and numerically validated Gemini phrasing with deterministic fallback.
+- **G2 innings summaries:** deterministic facts/template and Gemini summary with exactly 3 grounded highlights on innings end, idempotent persistence, live `innings_summary` event and summary panel.
+- **PWA offline scorecard:** web manifest, 192/512 icons, production service worker caching the app shell and hashed assets (never API/auth/chat responses), local snapshot cache and explicit offline stale-data indicator.
+- **G1 Redis Pub/Sub:** optional `REDIS_URL` bridge fan-outs events across WebSocket instances with origin dedupe, remote presence tracking for AI skip logic and local-only fallback when Redis is unavailable.
 
-## What is in Phase 2
-
-- **Database schema and migrations:** `database/migrations/001_initial_schema.sql` (plus snapshot `database/schema.sql`) creates `profiles`, `matches`, `match_games`, `innings`, `balls`, `predictions`, `chat_messages` and `innings_summaries` with checks, unique/partial-unique indexes and foreign keys. Idempotent `database/seed.sql` creates the `demo` match, game 1 and innings 1.
-- **PostgreSQL connection layer:** `pg.Pool` with SSL modes (`auto|require|verify|disable`), pool/timeout settings, port 6543 rejection in env and code, `withTransaction` (BEGIN/COMMIT/ROLLBACK with guaranteed release) and profiles repository.
-- **Supabase Auth:** backend-only admin client (service role) and anon client for password sign-in; `POST /api/auth/signup` (always creates a `fan` profile), `POST /api/auth/login`, and `GET /api/auth/me`; token verification via Supabase with role read from `profiles` on every request.
-- **Roles and middleware:** `authenticate`, `requireFan` and `requireAdmin`; unknown roles and missing profiles are rejected; role self-assignment is impossible.
-- **Admin seed:** `npm run seed:admin` validates `ADMIN_EMAIL`/`ADMIN_PASSWORD`, finds or creates the Auth user, upserts `profiles.role = 'admin'`, is idempotent and never prints or returns secrets.
-- **Auth UI:** login and signup pages with client-side validation, loading/error states, localStorage session persistence re-verified via `/api/auth/me`, auth-aware header with admin badge and logout.
-- **Scripts:** `npm run db:migrate`, `npm run db:seed`, `npm run seed:admin`; server fails fast at startup when `DATABASE_URL`/Supabase keys are missing.
+Authoritative constraints applied: `SIMULATOR_INTERVAL_MS=2500` (max 3000), no external cricket API, Groq only for moderation, Gemini only for commentary/Ask/summaries, Supabase session pooler or direct Postgres only, max 20 overs with `void` prediction settlement.
 
 ## Roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation, server, static frontend, health, WebSocket foundation, first deployment | Complete; deployment BLOCKED (credentials) |
-| 2 | Supabase Postgres schema/migrations, Supabase Auth, roles, admin seed script, auth UI | Implemented; live Supabase + deployment verification BLOCKED (credentials) |
-| 3 | Scoring engine, transactional `commitDelivery`, 2500 ms deadline simulator with single writer, lifecycle, full `/api/matches` snapshot, scoreboard UI | Planned |
-| 4 | Ball broadcast, batch replay/live handoff, reconnect client, public 50-client load test | Planned |
-| 5 | Predictions, locking, 10/3/0 scoring, voiding, leaderboard | Planned |
-| 6 | Fan chat, 5/10 s rate limit, Groq moderation (422/503 fail-closed) | Planned |
-| 7 | Template ball commentary + over-end Gemini batch replacement, grounded Ask the Match | Planned |
-| 8 | Mandatory verification/fixes, then G2 innings summary → PWA offline scorecard → G1 Redis two-instance scaling; final hardening | Planned |
-
-Authoritative constraints applied from day one: `SIMULATOR_INTERVAL_MS=2500` (max 3 s, validated), no external real-cricket API integration (no `CRICKET_API_*`), Groq reserved for chat moderation and Gemini for commentary/Ask, Supabase session pooler or direct Postgres only (never transaction pooling), max 20 overs per innings with void prediction settlement.
+| 1 | Foundation, server, static frontend, health, WebSocket foundation | Complete; deployment BLOCKED (credentials) |
+| 2 | Postgres schema/migrations, Supabase Auth, roles, admin seed, auth UI | Implemented; live Supabase + deployment BLOCKED |
+| 3 | Scoring engine, `commitDelivery`, simulator, lifecycle, snapshot, scoreboard UI | Implemented; live simulator BLOCKED |
+| 4 | Ball fan-out, replay/live handoff, reconnect client, 50-client test | Implemented locally; public 50-client test BLOCKED |
+| 5 | Predictions, locking, 10/3/0 scoring, voiding, leaderboard | Implemented |
+| 6 | Fan chat, rate limit, Groq moderation, chat UI | Implemented; real Groq calls BLOCKED |
+| 7 | Template + Gemini commentary, grounded Ask, UI | Implemented; real Gemini calls BLOCKED |
+| 8 | G2 summary, PWA offline scorecard, G1 Redis bridge, docs/walkthrough | Implemented locally; live deployment/walkthrough BLOCKED |
+| Bonus | Wicket notifications, voice Ask | Not started |
 
 ## Tech stack
 
-- **Client:** React, Vite, Tailwind CSS, React Router, Lucide icons, native WebSocket (Phase 4), Fetch API.
-- **Server:** Node.js, Express, native `ws`, Zod, Helmet, structured logger.
-- **Database/Auth (Phase 2):** Supabase PostgreSQL via `pg` (session pooler or direct), Supabase Auth, embedded PGlite for migration/DB tests.
-- **AI (Phases 6–7):** Groq (moderation), Gemini (commentary, Ask phrasing), deterministic template fallback.
-- **Testing:** Vitest, Supertest, `ws`, jsdom, Testing Library.
-- **Deployment:** single always-on service; `railway.json` prepared (Railway/Nixpacks). No free tier that sleeps.
+- **Client:** React 19, Vite 6, Tailwind CSS 3, React Router, Lucide icons, native WebSocket, Fetch API, service worker + web manifest.
+- **Server:** Node.js 20+ (tested on 22), Express 4, native `ws`, Zod, Helmet, `pg`, `redis` (optional bridge), Supabase Auth/Admin clients.
+- **AI:** Groq (chat moderation only), Gemini (over commentary, Ask phrasing, innings summaries), deterministic template fallbacks.
+- **Testing:** Vitest (node + jsdom), Supertest, `ws`, Testing Library, embedded PGlite.
+- **Deployment:** single always-on service; `railway.json` prepared.
 
 ## Project structure
 
 ```text
 krikbuzz/
 ├── client/                 React + Vite + Tailwind SPA
-│   ├── public/favicon.svg
+│   ├── public/             favicon.svg, manifest.webmanifest, sw.js, icons/
 │   ├── src/
 │   │   ├── components/common/   Layout, Header, Footer, ApiStatusBadge
 │   │   ├── components/auth/     AuthField
-│   │   ├── components/home/     Hero, MatchCentreSection, FeatureGrid, ServiceStatus
+│   │   ├── components/home/     MatchCentreSection, MatchScoreboard, LiveBallFeed,
+│   │   │                        PredictionPanel, LeaderboardPanel, ChatPanel, AskPanel,
+│   │   │                        InningsSummaryPanel, Hero, FeatureGrid, ServiceStatus
 │   │   ├── context/             AuthContext (session persistence + /api/auth/me verification)
-│   │   ├── hooks/               useApiHealth
+│   │   ├── hooks/               useApiHealth, useMatches, useMatchSocket
 │   │   ├── pages/               HomePage, LoginPage, SignupPage, NotFoundPage
 │   │   ├── services/            api.js
-│   │   ├── utils/               authValidation.js
+│   │   ├── utils/               authValidation.js, offlineScorecard.js
 │   │   ├── styles/              index.css
-│   │   ├── App.jsx
-│   │   └── main.jsx
+│   │   ├── App.jsx, main.jsx
 │   ├── index.html
 │   └── vite.config.js
 ├── server/                 Express API + WebSocket + static serving
 │   └── src/
+│       ├── ai/                  groqModeration, templateCommentary, geminiCommentary,
+│       │                        geminiAsk, geminiInningsSummary
 │       ├── config/              env.js, supabase.js
-│       ├── db/                  pool.js, transaction.js, migrate.js, seed.js, execute.js
+│       ├── db/                  pool.js, transaction.js, migrate.js, seed.js, execute.js, advisoryLock.js
 │       ├── middleware/          auth.js, errorHandler.js, rateLimit.js
-│       ├── repositories/        profiles.repository.js
-│       ├── services/            auth.service.js, adminSeed.service.js
+│       ├── repositories/        profiles.repository.js, matches.repository.js
+│       ├── services/            scoring/{rules,commitDelivery,generator}, simulator,
+│       │                        auth, adminSeed, predictions, chat, commentary, ask, inningsSummary
 │       ├── scripts/             migrate.js, seed.js, seedAdmin.js
-│       ├── routes/              index.js, health.routes.js, auth.routes.js
-│       ├── websocket/           index.js, hub.js
-│       ├── utils/               logger.js, redact.js
-│       ├── runtime.js           config assertion + pool/Supabase/auth wiring
-│       ├── app.js
-│       └── server.js
-├── database/               migrations/001_initial_schema.sql, schema.sql, seed.sql
-├── tests/                  unit, integration, websocket, frontend, load
+│       ├── routes/              index, health, auth, matches (matches/balls/predictions/chat/ask/summaries/simulate)
+│       ├── websocket/           index.js, hub.js, redisBridge.js
+│       ├── runtime.js           wiring, Redis bridge, hooks, simulator
+│       ├── app.js, server.js
+├── database/               migrations/, schema.sql, seed.sql
+├── tests/                  unit, integration, websocket, frontend
 ├── scripts/smoke.mjs       production smoke verification
 ├── docs/                   ARCHITECTURE, API, DATABASE, DEPLOYMENT, IMPLEMENTATION_PLAN, WALKTHROUGH
 ├── REQUIREMENTS.md         requirement tracker with evidence
-├── railway.json
-├── .env.example
-└── package.json
+├── railway.json, .env.example, package.json
 ```
 
 ## Requirements
 
 - Node.js 22 (minimum 20) and npm 10+.
-- Tests and build need no credentials (supabase-js is faked and SQL runs in embedded PGlite).
-- Running the server outside tests requires `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`; `npm run seed:admin` additionally requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+- Tests and build need no credentials (Supabase/AI/Redis are faked or bridged locally and SQL runs in embedded PGlite).
+- Running outside tests requires `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`; `npm run seed:admin` also needs `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
+- Optional: `GROQ_API_KEY` (moderation enabled; missing/outage → chat returns 503), `GEMINI_API_KEY` (commentary/Ask/summary fall back to templates when unavailable), `REDIS_URL` (G1 multi-instance fan-out; without it delivery is local-only).
 
 ## Quick start
 
@@ -126,32 +121,30 @@ npm run smoke -- http://localhost:3000
 | `npm run dev` | Runs server (watch mode) and Vite dev server together |
 | `npm run dev:server` | Express only on `PORT` (default 3000) |
 | `npm run dev:client` | Vite only on 5173 |
-| `npm run build` | Builds the React SPA to `client/dist` |
+| `npm run build` | Builds the React SPA (including PWA assets) to `client/dist` |
 | `npm start` | Starts the production server (serves `client/dist`, `/api`, `/ws`) |
 | `npm test` | Runs all Vitest suites |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Vitest with v8 coverage |
-| `npm run db:migrate` | Applies pending SQL migrations from `database/migrations` |
+| `npm run db:migrate` | Applies pending SQL migrations |
 | `npm run db:seed` | Idempotently seeds the `demo` match |
-| `npm run seed:admin` | Creates/promotes `ADMIN_EMAIL` to `profiles.role = 'admin'` (idempotent, secret-safe) |
-| `npm run smoke -- <url>` | Production smoke checks (health, SPA, fallback, auth 401/400, asset cache, WS ping/pong) |
+| `npm run seed:admin` | Creates/promotes `ADMIN_EMAIL` to `profiles.role = 'admin'` |
+| `npm run smoke -- <url>` | Production smoke checks (health, SPA, API 404, auth 401/400, hashed assets, PWA assets, WS ping/pong) |
 
 ## Environment variables
 
-See `.env.example` for the full annotated list. Phase 2 runtime requires `DATABASE_URL` (Supabase session pooler or direct Postgres, port 5432; port 6543 is rejected), `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`; `DATABASE_SSL` defaults to `auto`. Never commit `.env`; backend secrets (`DATABASE_URL`, Supabase service-role key, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_PASSWORD`) never go to the frontend.
-
-Notes:
-
-- `SIMULATOR_INTERVAL_MS` defaults to `2500` and must be between `500` and `3000`.
-- `CRICKET_API_KEY` / `CRICKET_API_BASE` are intentionally absent — external cricket APIs are removed for this build.
-- AI providers are separated: `GROQ_API_KEY` for moderation; `GEMINI_API_KEY` for commentary and Ask the Match.
+See `.env.example` for the annotated list. Runtime requires `DATABASE_URL` (session pooler or direct Postgres; port 6543 rejected), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`; `DATABASE_SSL` defaults to `auto`; `DB_POOL_MAX`, idle and connection timeouts are configurable. `SIMULATOR_INTERVAL_MS` defaults to `2500` (allowed 500–3000). AI keys are optional and fail safe: Groq moderation fails closed for chat, Gemini features fall back to stored templates/deterministic answers. `REDIS_URL` enables G1 cross-instance fan-out. Never commit `.env`; backend secrets are never sent to the frontend.
 
 ## API and WebSocket summary
 
-- `GET /api/health` → `{ "status": "ok" }` — **implemented**.
-- `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me` (Bearer) — **implemented** (Phase 2); role always read from `profiles`.
-- `/ws?matchId=<id>&since=<seq>` — connection validation, ping/pong, per-match hub — **foundation implemented**; ball fan-out/replay in Phase 4.
-- Matches snapshot/history, predictions, leaderboard, chat, Ask, admin simulate — **contracts documented** in `docs/API.md`, implementation in Phases 3–8.
+- `GET /api/health` → `{ "status": "ok" }`.
+- Auth: `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me` (Bearer); role read from `profiles`.
+- Matches: `GET /api/matches` snapshot; `GET /api/matches/:id/balls?since=<seq>`; admin-only `POST /api/matches/:id/simulate`.
+- Predictions: `GET /api/matches/:id/predictions/target`, `GET /api/matches/:id/predictions/me` (Bearer), `POST /api/matches/:id/predictions` (Bearer fan), `GET /api/matches/:id/leaderboard` (public).
+- Chat: `GET /api/matches/:id/chat?limit=`, `POST /api/matches/:id/chat` (Bearer fan, 5/10 s, moderation 422/503).
+- AI: `POST /api/matches/:id/ask` (Bearer fan, 20/60 s), `GET /api/matches/:id/summaries`.
+- WebSocket: `/ws?matchId=<id>&since=<seq>` — replay/handoff, ping/pong, events `ball`, `commentary`, `chat`, `leaderboard`, `innings_summary`.
+- Full contracts and error codes: `docs/API.md`.
 
 ## Testing
 
@@ -159,26 +152,29 @@ Notes:
 npm test
 ```
 
-Current Phase 2 result: **120/120 tests pass** across 11 files — env validation (13), DB pool/transaction (10), auth service (26), admin seed (12), auth HTTP/middleware/rate limit (14), health/API foundation (6), static/SPA serving (5), WebSocket foundation (11), PGlite database/auth integration (9), frontend shell (4), frontend auth (10). Production build succeeds and `scripts/smoke.mjs` passes 8/8 locally against production mode with dummy-format DB/Supabase env; real Supabase verification is blocked on missing credentials.
+Current result: **225/225 tests passed across 33 files** (unit, PGlite integration, WebSocket/Redis bridge, and jsdom frontend suites). Highlights: scoring 25, auth service 26, auth routes 14, simulator 7, advisory lock 5, WebSocket socket 11, replay 3 (includes 50 clients under 1 s locally), predictions integration 3, chat integration 3, Groq moderation 4, AI commentary unit 6 + integration 4, Ask unit 3 + integration 3, G2 integration 3, Redis bridge 2 (two HTTP/WS instances + Redis-protocol broker), frontend suites for predictions/chat/Ask/innings summaries/offline scorecard/PWA assets, plus existing auth/app/static/health tests. `npm run build` succeeds with Vite 6.4.6 (HTML 1.08 kB, CSS 22.28 kB, JS 311.96 kB, manifest/SW/icons emitted).
+
+Live checks still blocked: real Supabase Postgres/Auth, real Groq/Gemini calls, real Redis server and public 50-client measurements.
 
 ## Deployment
 
-One service, one URL. `railway.json` and `.nvmrc` are prepared; see `docs/DEPLOYMENT.md` for build/start commands, region selection (must match the Supabase project region), Supabase connection type (session pooler or direct, never transaction pooling), environment variables, and the verification checklist. **No public URL exists yet** — deployment is blocked on hosting credentials in the current environment.
+One service, one URL. `railway.json` and `.nvmrc` are prepared; see `docs/DEPLOYMENT.md` for build/start commands, region matching, Supabase connection type (session pooler/direct, never transaction pooling), env vars, optional Redis and verification checklist. **No public URL exists yet** — deployment is blocked on hosting credentials in this environment.
 
-## Known limitations (Phase 2)
+## Known limitations
 
-- Public deployment not yet performed (no provider credentials).
-- Live Supabase project verification is blocked: no `DATABASE_URL`, Supabase keys, or `ADMIN_EMAIL`/`ADMIN_PASSWORD` in this environment. Migrations, seed, auth flows and admin seeding are covered by embedded PGlite + fake Supabase tests only.
-- No simulator, ball feed, predictions, chat or AI yet — those are Phases 3–7.
-- WebSocket connections currently validate, register and answer ping/pong; they do not yet receive ball events.
-- React Router uses `v7_startTransition` and `v7_relativeSplatPath` future flags to prepare for v7.
+- Public deployment not performed (no provider credentials).
+- Live Supabase project verification is blocked: no `DATABASE_URL`, Supabase keys or admin credentials. Migrations, seed, auth, scoring, predictions, chat and AI fallbacks are covered by embedded PGlite + fakes only.
+- Real Groq/Gemini integration calls are unverified without API keys; fail-closed/fallback behavior is tested.
+- G1 is verified against a RESP-compatible broker with two real HTTP/WS instances, not a live Redis server/two deployed instances.
+- Manual browser PWA install/offline and screen-reader acceptance remain to be done against the deployed URL.
+- `REDIS_URL` fallback is local-only (no durable queue): during a Redis outage, events stay on the instance that produced them and cross-instance presence is unavailable.
 
 ## Documentation
 
 - `REQUIREMENTS.md` — status, evidence and open blockers
 - `docs/IMPLEMENTATION_PLAN.md` — phase plan, gates and override resolutions
-- `docs/ARCHITECTURE.md` — current and target architecture, replay, transactions, simulator, AI, scaling
+- `docs/ARCHITECTURE.md` — architecture, replay, transactions, simulator, AI, scaling, PWA
 - `docs/API.md` — every REST and WebSocket contract
-- `docs/DATABASE.md` — planned schema, constraints, transactions and locking
+- `docs/DATABASE.md` — schema, constraints, transactions and locking
 - `docs/DEPLOYMENT.md` — hosting, regions, connection type, env and verification
 - `docs/WALKTHROUGH.md` — answers for reconnect, AI grounding and 100k-fan scaling questions

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from '../../client/src/App.jsx';
 
 function jsonResponse(body, { ok = true, status = 200 } = {}) {
@@ -22,10 +22,12 @@ function callsTo(fetchMock, url) {
 describe('Krikbuzz Live app shell', () => {
   beforeEach(() => {
     window.history.pushState({}, '', '/');
+    window.sessionStorage.clear();
   });
 
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -91,6 +93,27 @@ describe('Krikbuzz Live app shell', () => {
       'href',
       '/#match-centre',
     );
+  });
+
+  it('marks the app shell inert during the intro and not after it completes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (url === '/api/matches') return jsonResponse({ matches: [] });
+        return jsonResponse({ status: 'ok' });
+      }),
+    );
+
+    const { container } = render(<App />);
+    const shell = container.querySelector('.krikbuzz-app-shell');
+    expect(shell).toHaveAttribute('inert');
+
+    fireEvent.click(screen.getByRole('button', { name: /skip intro/i }));
+
+    await waitFor(() => expect(shell).not.toHaveAttribute('inert'), { timeout: 2000 });
+    expect(
+      screen.queryByRole('dialog', { name: /krikbuzz live introduction/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('renders the not-found page for unknown routes', () => {

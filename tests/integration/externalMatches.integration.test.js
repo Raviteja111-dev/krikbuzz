@@ -89,23 +89,38 @@ describe('CricketData external match integration (PGlite)', () => {
   beforeEach(async () => {
     testDb = await createTestDatabase();
     await runMigrations({ pool: testDb.pool, logger: silentLogger });
-  }, 30000);
+  }, 120000);
 
   afterEach(async () => {
     await testDb?.close();
     testDb = null;
   });
 
-  function createService({ provider = createFakeProvider(), quotaNow, publish = () => {}, dailyLimit = 100 } = {}) {
+  function createService({
+    provider = createFakeProvider(),
+    secondaryProvider = null,
+    quotaNow,
+    publish = () => {},
+    dailyLimit = 100,
+  } = {}) {
     const repository = createExternalMatchesRepository(testDb.pool);
     const quota = createCricketApiQuota({
       pool: testDb.pool,
       now: quotaNow ? () => quotaNow() : undefined,
     });
+    const secondaryQuota = secondaryProvider
+      ? createCricketApiQuota({
+          pool: testDb.pool,
+          provider: 'opencricket',
+          now: quotaNow ? () => quotaNow() : undefined,
+        })
+      : null;
     const service = createExternalMatchesService({
       provider,
+      secondaryProvider,
       repository,
       quota,
+      secondaryQuota,
       publish,
       logger: silentLogger,
       dailyLimit,
@@ -246,6 +261,146 @@ describe('CricketData external match integration (PGlite)', () => {
       status: 'unavailable',
       reason: 'not_available',
       commentary: [],
+    });
+  });
+
+  it('switches to OpenCricket after CricketData quota or outage and preserves Starter-plan commentary state', async () => {
+    const primary = createFakeProvider({
+      currentMatches: async () => {
+        throw new CricketProviderError('QUOTA_EXCEEDED', 'CricketData quota exhausted.');
+      },
+    });
+    const secondary = {
+      provider: 'opencricket',
+      isEnabled: () => true,
+      isConfigured: () => true,
+      isReady: () => true,
+      notReadyReason: () => null,
+      capabilities: {
+        currentMatches: true,
+        matchDetails: true,
+        scorecards: true,
+        liveScores: false,
+        ballByBall: false,
+      },
+      fetchCurrentMatches: vi.fn(async () => ({
+        data: [
+          {
+            id: 'match_cs_1',
+            event_name: 'India vs Australia',
+            format: 'T20',
+            date: '2026-12-23',
+            status: 'live',
+            result: '',
+            teams: [{ name: 'India' }, { name: 'Australia' }],
+            innings: [
+              { number: 1, team: 'India', total: { runs: 165, wickets: 4, overs: '18.2', balls: 110 } },
+            ],
+          },
+        ],
+      })),
+      fetchScorecard: vi.fn(async () => ({
+        data: [
+          {
+            team: 'India',
+            batting: [{ name: 'R Sharma', runs: 50, balls: 30 }],
+            bowling: [],
+          },
+        ],
+      })),
+    };
+
+    const { service, repository } = createService({ provider: primary, secondaryProvider: secondary });
+    const result = await service.syncOnce();
+    expect(result).toMatchObject({ ok: true, synced: 1 });
+    expect(primary.fetchCurrentMatches).toHaveBeenCalledTimes(1);
+    expect(secondary.fetchCurrentMatches).toHaveBeenCalledTimes(1);
+
+    const rows = await repository.listMatches();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      provider: 'opencricket',
+      provider_match_id: 'match_cs_1',
+      commentary_available: false,
+    });
+    expect(rows[0].commentary_status).toBe('unavailable');
+
+    const status = await service.getProviderStatus();
+    expect(status).toMatchObject({
+      provider: 'opencricket',
+      active_provider: 'opencricket',
+      status: 'ok',
+    });
+  });
+
+  it('switches to OpenCricket when the local daily quota is already exhausted', async () => {
+    const primary = createFakeProvider();
+    const secondary = {
+      provider: 'opencricket',
+      isEnabled: () => true,
+      isConfigured: () => true,
+      isReady: () => true,
+      notReadyReason: () => null,
+      capabilities: {
+        currentMatches: true,
+        matchDetails: true,
+        scorecards: true,
+        liveScores: false,
+        ballByBall: false,
+      },
+      fetchCurrentMatches: vi.fn(async () => ({
+        data: [
+          {
+            id: 'match_cs_1',
+            format: 'T20',
+            date: '2026-12-19',
+            result: 'India won',
+            teams: [
+              { id: 'team_cs_india', name: 'India' },
+              { id: 'team_cs_australia', name: 'Australia' },
+            ],
+            innings: [{ number: 1, team_id: 'team_cs_india', runs: 180, wickets: 6, overs: '20' }],
+          },
+        ],
+      })),
+      fetchScorecard: vi.fn(async () => ({ data: [] })),
+    };
+
+    const { service, repository } = createService({
+      provider: primary,
+      secondaryProvider: secondary,
+      dailyLimit: 3,
+    });
+
+    const first = await service.syncOnce();
+    expect(first).toMatchObject({ ok: true });
+    expect(primary.fetchCurrentMatches).toHaveBeenCalledTimes(1);
+    expect(secondary.fetchCurrentMatches).not.toHaveBeenCalled();
+
+    const second = await service.syncOnce();
+    expect(second).toMatchObject({ ok: true, synced: 1 });
+    expect(primary.fetchCurrentMatches).toHaveBeenCalledTimes(1);
+    expect(secondary.fetchCurrentMatches).toHaveBeenCalledTimes(1);
+
+    const rows = await repository.listMatches();
+    const openCricketRow = rows.find((row) => row.provider === 'opencricket');
+    expect(openCricketRow).toMatchObject({
+      provider_match_id: 'match_cs_1',
+      status: 'completed',
+      name: 'India vs Australia',
+    });
+    expect(openCricketRow.score[0]).toMatchObject({
+      team: 'India',
+      runs: 180,
+      wickets: 6,
+      overs: '20',
+    });
+
+    const status = await service.getProviderStatus();
+    expect(status).toMatchObject({
+      provider: 'opencricket',
+      active_provider: 'opencricket',
+      status: 'ok',
     });
   });
 

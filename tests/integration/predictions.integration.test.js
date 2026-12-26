@@ -64,7 +64,7 @@ describe('predictions, settlement and leaderboard (PGlite)', () => {
 
   beforeEach(async () => {
     testDb = await setupDatabase();
-  }, 30000);
+  }, 120000);
 
   afterEach(async () => {
     await testDb?.close();

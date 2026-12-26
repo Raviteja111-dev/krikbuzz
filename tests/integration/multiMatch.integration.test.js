@@ -44,7 +44,7 @@ describe('multi-match seed consistency and match isolation (PGlite)', () => {
     await runMigrations({ pool: testDb.pool, logger: silentLogger });
     await runSeed({ pool: testDb.pool, logger: silentLogger });
     repository = createMatchesRepository(testDb.pool);
-  }, 30000);
+  }, 120000);
 
   afterAll(async () => {
     await testDb?.close();

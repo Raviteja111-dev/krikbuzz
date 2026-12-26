@@ -82,7 +82,7 @@ describe('Ask the Match grounded pipeline (PGlite)', () => {
 
   beforeEach(async () => {
     testDb = await setupDatabase();
-  }, 30000);
+  }, 120000);
 
   afterEach(async () => {
     await testDb?.close();

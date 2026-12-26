@@ -56,6 +56,18 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ SUPABASE_URL: 'not-a-url' })).toThrow(/SUPABASE_URL/);
   });
 
+  it('accepts redis URLs and rejects shell commands pasted into REDIS_URL', () => {
+    expect(parseEnv({ REDIS_URL: 'redis://localhost:6379' }).REDIS_URL).toBe(
+      'redis://localhost:6379',
+    );
+    expect(parseEnv({ REDIS_URL: 'rediss://default:secret@example.upstash.io:6379' }).REDIS_URL).toBe(
+      'rediss://default:secret@example.upstash.io:6379',
+    );
+    expect(() =>
+      parseEnv({ REDIS_URL: 'redis-cli --tls -u redis://default:secret@example.upstash.io:6379' }),
+    ).toThrow(/REDIS_URL/);
+  });
+
   it('rejects an unknown NODE_ENV', () => {
     expect(() => parseEnv({ NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
   });
@@ -71,6 +83,8 @@ describe('parseEnv', () => {
     expect(config.CRICKET_API_ENABLED).toBe(false);
     expect(config.CRICKET_API_POLL_INTERVAL_MS).toBe(3600000);
     expect(config.CRICKET_API_DAILY_LIMIT).toBe(100);
+    expect(config.OPENCRICKET_API_KEY).toBeUndefined();
+    expect(config.OPENCRICKET_API_BASE_URL).toBe('https://opencricketapi.com/v1');
     expect('CRICKET_API_BASE' in config).toBe(false);
   });
 

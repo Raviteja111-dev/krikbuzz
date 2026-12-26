@@ -19,7 +19,7 @@ describe('Groq chat moderation service', () => {
     );
     const service = createGroqModerationService({
       apiKey: 'groq-secret',
-      model: 'meta-llama/llama-guard-4-12b',
+      model: 'openai/gpt-oss-20b',
       fetchImpl,
     });
 
@@ -33,8 +33,10 @@ describe('Groq chat moderation service', () => {
     expect(options.headers.Authorization).toBe('Bearer groq-secret');
     expect(options.headers['Content-Type']).toBe('application/json');
     const body = JSON.parse(options.body);
-    expect(body.model).toBe('meta-llama/llama-guard-4-12b');
+    expect(body.model).toBe('openai/gpt-oss-20b');
+    expect(body.max_tokens).toBe(200);
     expect(body.temperature).toBe(0);
+    expect(body.reasoning_effort).toBe('low');
     expect(body.messages[1].content).toContain('What a shot!');
   });
 

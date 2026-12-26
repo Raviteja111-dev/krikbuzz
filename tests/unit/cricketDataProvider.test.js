@@ -55,13 +55,23 @@ describe('CricketData provider', () => {
       scorecard: [
         {
           inning: 'Mumbai Innings',
-          batting: [{ batsman: { name: 'R Sharma' }, r: 50, b: 30, '4s': 4, '6s': 2 }],
+          batting: [
+            {
+              batsman: { name: 'R Sharma' },
+              'dismissal-text': 'caught by Dhoni',
+              r: 50,
+              b: 30,
+              '4s': 4,
+              '6s': 2,
+            },
+          ],
           bowling: [{ bowler: 'M Pathirana', o: '4', r: 24, w: 2 }],
         },
       ],
     });
     expect(scorecard.innings[0].batting[0]).toMatchObject({
       name: 'R Sharma',
+      dismissal: 'caught by Dhoni',
       runs: 50,
       balls: 30,
       fours: 4,
@@ -162,6 +172,18 @@ describe('CricketData provider', () => {
     });
 
     await expect(provider.fetchBallByBall('abc-1')).rejects.toBeInstanceOf(CricketProviderError);
+    await expect(provider.fetchBallByBall('abc-1')).rejects.toMatchObject({
+      code: 'FEATURE_UNAVAILABLE',
+    });
+  });
+
+  it('treats a match without ball-by-ball data as unavailable rather than an outage', async () => {
+    const provider = createCricketDataProvider({
+      config: baseConfig,
+      fetchImpl: async () =>
+        response({ status: 'failure', reason: 'ERR: Not able to get BBB for match abc-1' }),
+    });
+
     await expect(provider.fetchBallByBall('abc-1')).rejects.toMatchObject({
       code: 'FEATURE_UNAVAILABLE',
     });

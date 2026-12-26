@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../server/src/app.js';
 import { parseEnv } from '../../server/src/config/env.js';
@@ -63,5 +63,48 @@ describe('HTTP foundation contracts', () => {
     expect(res.status).toBe(503);
     expect(res.headers['content-type']).toMatch(/application\/json/);
     expect(res.body.error).toBe('Frontend build not found');
+  });
+
+  it('GET /api/ready returns 503 when no database pool is configured', async () => {
+    const res = await request(app).get('/api/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ status: 'unavailable' });
+  });
+
+  it('GET /api/ready queries the database and returns 200 ready', async () => {
+    const query = vi.fn(async () => ({ rows: [{ '?column?': 1 }] }));
+    const readyApp = createApp({
+      config,
+      logger: silentLogger,
+      staticDir: '/nonexistent-krikbuzz-static-dir-for-ready-test',
+      dbPool: { query },
+    });
+
+    const res = await request(readyApp).get('/api/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ status: 'ready' });
+    expect(query).toHaveBeenCalledWith('SELECT 1');
+  });
+
+  it('GET /api/ready returns 503 when the database query fails', async () => {
+    const readyApp = createApp({
+      config,
+      logger: silentLogger,
+      staticDir: '/nonexistent-krikbuzz-static-dir-for-ready-failure-test',
+      dbPool: {
+        query: vi.fn(async () => {
+          throw new Error('connection refused');
+        }),
+      },
+    });
+
+    const res = await request(readyApp).get('/api/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: 'unavailable' });
   });
 });

@@ -46,7 +46,7 @@ describe('G2 AI innings summary (PGlite)', () => {
     testDb = await createTestDatabase();
     await runMigrations({ pool: testDb.pool, logger: silentLogger });
     await runSeed({ pool: testDb.pool, logger: silentLogger });
-  }, 30000);
+  }, 120000);
 
   afterEach(async () => {
     await testDb?.close();

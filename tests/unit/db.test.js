@@ -75,6 +75,28 @@ describe('database pool configuration', () => {
     ).toThrow(/6543/);
   });
 
+  it('registers the pool error handler once and avoids duplicate handlers', () => {
+    const handlers = [];
+    const FakePool = function FakePool() {
+      this.on = vi.fn((event, handler) => {
+        if (event === 'error') handlers.push(handler);
+      });
+      this.listenerCount = vi.fn((event) => (event === 'error' ? handlers.length : 0));
+    };
+    const onError = vi.fn();
+    createPool(baseConfig(), { PoolImpl: FakePool, onError });
+    expect(handlers).toEqual([onError]);
+
+    handlers.length = 0;
+    const alreadyHandled = new FakePool();
+    alreadyHandled.listenerCount = vi.fn(() => 1);
+    function AlreadyHandledPool() {
+      return alreadyHandled;
+    }
+    const second = createPool(baseConfig(), { PoolImpl: AlreadyHandledPool, onError });
+    expect(second.on).not.toHaveBeenCalled();
+  });
+
   it('creates a pool from the built configuration without leaking credentials in target descriptions', () => {
     const PoolImpl = vi.fn(function FakePool(config) {
       this.config = config;

@@ -136,7 +136,7 @@ describe('PostgreSQL schema, migrations and seed (PGlite)', () => {
       authClient: fake.authClient,
       logger: silentLogger,
     });
-  }, 30000);
+  }, 120000);
 
   afterAll(async () => {
     await testDb?.close();

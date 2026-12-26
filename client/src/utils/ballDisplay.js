@@ -9,16 +9,16 @@ export function ballChipLabel(ball) {
 
 export function ballChipClass(ball) {
   if (ball.is_wicket ?? ball.wicket) {
-    return 'border-rose-500/40 bg-rose-500/15 text-rose-200';
+    return 'border-rose-200 bg-rose-100 text-rose-700';
   }
   if (ball.extra_type) {
-    return 'border-amber-400/30 bg-amber-400/10 text-amber-200';
+    return 'border-amber-200 bg-amber-100 text-amber-800';
   }
   if ((ball.batter_runs ?? ball.runs ?? 0) >= 4) {
-    return 'border-pitch-400/40 bg-pitch-400/15 text-pitch-200';
+    return 'border-emerald-200 bg-emerald-100 text-emerald-700';
   }
   if ((ball.batter_runs ?? ball.runs ?? 0) === 0) {
-    return 'border-white/10 bg-white/5 text-slate-400';
+    return 'border-slate-200 bg-slate-100 text-slate-500';
   }
-  return 'border-sky-400/25 bg-sky-400/10 text-sky-100';
+  return 'border-sky-200 bg-sky-100 text-sky-700';
 }

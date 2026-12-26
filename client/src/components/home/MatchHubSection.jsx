@@ -34,25 +34,29 @@ export default function MatchHubSection() {
     <section
       id="match-centre"
       aria-labelledby="match-centre-heading"
-      className="container-page scroll-mt-20 py-12 sm:py-16"
+      className="container-page scroll-mt-24 py-12 sm:py-16"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-5">
         <div>
-          <p className="eyebrow">Match centre</p>
-          <h2
-            id="match-centre-heading"
-            className="section-title mt-2"
-          >
+          <div className="flex items-center gap-2">
+            <span className="h-1 w-6 rounded-full bg-india-blue" aria-hidden="true" />
+            <p className="eyebrow">Match centre</p>
+          </div>
+          <h2 id="match-centre-heading" className="section-title mt-2">
             Live matches
           </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">
+            Every fixture on the air — live scores, recent deliveries and a full match room for
+            each game.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="badge-sim">
-            <Radio className="h-3.5 w-3.5 text-pitch-400" aria-hidden="true" />
+          <span className="badge-sim border-amber-200 bg-amber-50 text-amber-800">
+            <Radio className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
             Simulated demo data
           </span>
           {status === 'ready' ? (
-            <span className="metric text-xs text-slate-400">
+            <span className="metric text-xs text-slate-500">
               {counts.live} live · {counts.upcoming} upcoming · {counts.completed} completed
             </span>
           ) : null}
@@ -61,7 +65,7 @@ export default function MatchHubSection() {
 
       {status === 'ready' && matches.length > 0 ? (
         <div
-          className="no-scrollbar mt-6 flex gap-2 overflow-x-auto pb-1"
+          className="no-scrollbar mt-6 flex gap-1 overflow-x-auto rounded-xl border border-india-line bg-white p-1 shadow-sm sm:inline-flex"
           role="group"
           aria-label="Filter matches by status"
         >
@@ -71,14 +75,20 @@ export default function MatchHubSection() {
               type="button"
               aria-pressed={filter === item.value}
               onClick={() => setFilter(item.value)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wide transition ${
+              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide transition ${
                 filter === item.value
-                  ? 'border-pitch-400/50 bg-pitch-500/15 text-pitch-100'
-                  : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/20 hover:text-slate-200'
+                  ? 'bg-india-blue text-white shadow-sm shadow-india-blue/25'
+                  : 'text-slate-500 hover:bg-india-blue/5 hover:text-india-blue'
               }`}
             >
               {item.label}
-              <span className="rounded-full bg-black/25 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <span
+                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                  filter === item.value
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
                 {counts[item.value]}
               </span>
             </button>
@@ -92,8 +102,8 @@ export default function MatchHubSection() {
         <div className="card mt-6 p-6 sm:p-8" role="alert">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="text-base font-semibold text-white">Unable to load the match centre</h3>
-              <p className="mt-1.5 text-sm text-slate-400">
+              <h3 className="text-base font-bold text-slate-900">Unable to load the match centre</h3>
+              <p className="mt-1.5 text-sm text-slate-500">
                 {error || 'The live scorecard could not be loaded right now.'}
               </p>
             </div>
@@ -108,12 +118,12 @@ export default function MatchHubSection() {
       {status === 'ready' && matches.length === 0 ? (
         <div className="card mt-6 p-6 sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pitch-500/10 text-pitch-400 ring-1 ring-inset ring-pitch-500/20">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-india-blue/[0.07] text-india-blue ring-1 ring-inset ring-india-blue/15">
               <CircleDot className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h3 className="text-base font-semibold text-white">No live match on the air yet</h3>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
+              <h3 className="text-base font-bold text-slate-900">No live match on the air yet</h3>
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-500">
                 Fixtures will appear here as soon as the ball-by-ball simulator is online. Nothing
                 on this page is mocked or pre-filled — this space stays empty until real deliveries
                 are being committed.
@@ -132,10 +142,10 @@ export default function MatchHubSection() {
           </div>
         ) : (
           <div className="card mt-6 p-6 sm:p-8">
-            <h3 className="text-base font-semibold text-white">
+            <h3 className="text-base font-bold text-slate-900">
               No {activeFilter.label.toLowerCase()} matches right now
             </h3>
-            <p className="mt-1.5 text-sm text-slate-400">
+            <p className="mt-1.5 text-sm text-slate-500">
               Switch to another filter to see the rest of the fixture list.
             </p>
             <button type="button" onClick={() => setFilter('all')} className="btn-secondary mt-4">
@@ -146,7 +156,7 @@ export default function MatchHubSection() {
       ) : null}
 
       {status === 'ready' && stale ? (
-        <p className="mt-3 text-xs text-amber-200/80" role="status">
+        <p className="mt-3 text-xs text-amber-700" role="status">
           {offline
             ? 'You are offline — showing the last saved scorecard from this device.'
             : 'Live updates are temporarily delayed — showing the last scorecard received.'}

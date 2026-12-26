@@ -6,7 +6,13 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { apiRequest, ApiError } from '../services/api.js';
+import {
+  apiRequest,
+  ApiError,
+  SESSION_EXPIRED_MESSAGE,
+  resetSessionExpiryState,
+  setSessionExpiredHandler,
+} from '../services/api.js';
 
 export const AUTH_STORAGE_KEY = 'krikbuzz.auth.v1';
 
@@ -61,11 +67,40 @@ function toSession(data) {
   return { token: data.token, user: data.user };
 }
 
+function redirectToLogin() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.location.pathname !== '/login') {
+      window.history.replaceState({}, '', '/login');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  } catch {
+    // The session is still cleared even when history cannot be updated.
+  }
+}
+
 export function AuthProvider({ children }) {
   const [state, setState] = useState(() => {
     const stored = readStoredSession();
-    return { session: stored, status: stored ? 'verifying' : 'anonymous' };
+    return {
+      session: stored,
+      status: stored ? 'verifying' : 'anonymous',
+      notice: null,
+    };
   });
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      writeStoredSession(null);
+      setState({
+        session: null,
+        status: 'anonymous',
+        notice: SESSION_EXPIRED_MESSAGE,
+      });
+      redirectToLogin();
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
 
   useEffect(() => {
     const stored = readStoredSession();
@@ -83,22 +118,40 @@ export function AuthProvider({ children }) {
         if (data?.user) {
           const next = { token: stored.token, user: data.user };
           writeStoredSession(next);
-          setState({ session: next, status: 'authenticated' });
+          setState({ session: next, status: 'authenticated', notice: null });
         } else {
           writeStoredSession(null);
-          setState({ session: null, status: 'anonymous' });
+          setState({ session: null, status: 'anonymous', notice: null });
         }
       } catch (error) {
         if (cancelled) return;
 
-        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        if (error instanceof ApiError && error.status === 401) {
           writeStoredSession(null);
-          setState({ session: null, status: 'anonymous' });
+          setState((previous) => ({
+            session: null,
+            status: 'anonymous',
+            notice: previous.notice ?? SESSION_EXPIRED_MESSAGE,
+          }));
+          return;
+        }
+
+        if (error instanceof ApiError && error.status === 403) {
+          writeStoredSession(null);
+          setState({
+            session: null,
+            status: 'anonymous',
+            notice: error.message || 'Your account is not available. Please contact support.',
+          });
           return;
         }
 
         // Keep a cached session during transient network or 5xx failures.
-        setState({ session: stored, status: 'authenticated' });
+        setState((previous) => ({
+          session: stored,
+          status: 'authenticated',
+          notice: previous.notice ?? null,
+        }));
       }
     };
 
@@ -109,30 +162,37 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback(async (credentials) => {
+    resetSessionExpiryState();
     const data = await apiRequest('/api/auth/login', {
       method: 'POST',
       body: credentials,
     });
     const next = toSession(data);
     writeStoredSession(next);
-    setState({ session: next, status: 'authenticated' });
+    setState({ session: next, status: 'authenticated', notice: null });
     return next.user;
   }, []);
 
   const signup = useCallback(async (payload) => {
+    resetSessionExpiryState();
     const data = await apiRequest('/api/auth/signup', {
       method: 'POST',
       body: payload,
     });
     const next = toSession(data);
     writeStoredSession(next);
-    setState({ session: next, status: 'authenticated' });
+    setState({ session: next, status: 'authenticated', notice: null });
     return next.user;
   }, []);
 
   const logout = useCallback(() => {
     writeStoredSession(null);
-    setState({ session: null, status: 'anonymous' });
+    resetSessionExpiryState();
+    setState({ session: null, status: 'anonymous', notice: null });
+  }, []);
+
+  const clearNotice = useCallback(() => {
+    setState((previous) => (previous.notice ? { ...previous, notice: null } : previous));
   }, []);
 
   const value = useMemo(
@@ -140,12 +200,14 @@ export function AuthProvider({ children }) {
       user: state.session?.user ?? null,
       token: state.session?.token ?? null,
       status: state.status,
+      notice: state.notice,
       isAuthenticated: state.status === 'authenticated',
       login,
       signup,
       logout,
+      clearNotice,
     }),
-    [state, login, signup, logout],
+    [state, login, signup, logout, clearNotice],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

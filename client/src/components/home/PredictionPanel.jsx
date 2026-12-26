@@ -134,29 +134,36 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
 
   return (
     <div className="card mt-4 p-5 sm:p-6">
-      <div className="flex items-center gap-2">
-        <Target className="h-4 w-4 text-pitch-400" aria-hidden="true" />
-        <h3 className="text-base font-semibold text-white">Predict the next over</h3>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-india-blue/[0.08] text-india-blue ring-1 ring-inset ring-india-blue/15">
+          <Target className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <div>
+          <h3 className="font-display text-xl font-extrabold uppercase leading-none tracking-wide text-india-navy">
+            Predict the next over
+          </h3>
+          <p className="mt-1.5 text-xs text-slate-500">Call the runs · earn fan points</p>
+        </div>
       </div>
 
       {targets.loading && !targets.data ? (
-        <p className="mt-3 text-sm text-slate-400">Loading prediction targets…</p>
+        <p className="mt-3 text-sm text-slate-500">Loading prediction targets…</p>
       ) : null}
 
       {targets.error ? (
-        <p className="mt-3 text-sm text-amber-200" role="alert">
+        <p className="mt-3 text-sm text-amber-700" role="alert">
           {targets.error}
         </p>
       ) : null}
 
       {!targets.loading && targets.data && availableTargets.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-400">
+        <p className="mt-3 text-sm text-slate-500">
           Predictions are closed until the next over is available.
         </p>
       ) : null}
 
       {availableTargets.length > 0 && !token ? (
-        <p className="mt-3 text-sm text-slate-400">
+        <p className="mt-3 text-sm text-slate-500">
           Log in as a fan to predict the next over and earn points.
         </p>
       ) : null}
@@ -164,19 +171,20 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
       {token && availableTargets.length > 0 ? (
         <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
           <fieldset>
-            <legend className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <legend className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               Target over
             </legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {availableTargets.map((target) => {
                 const key = targetKey(target);
+                const selected = selectedKey === key;
                 return (
                   <label
                     key={key}
-                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm ${
-                      selectedKey === key
-                        ? 'border-pitch-400 bg-pitch-500/15 text-white'
-                        : 'border-white/10 bg-white/5 text-slate-300'
+                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm transition ${
+                      selected
+                        ? 'border-india-blue bg-india-blue/[0.07] font-semibold text-india-blue'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-india-blue/40 hover:text-india-navy'
                     }`}
                   >
                     <input
@@ -184,7 +192,7 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
                       name={`prediction-target-${matchId}`}
                       className="sr-only"
                       value={key}
-                      checked={selectedKey === key}
+                      checked={selected}
                       onChange={() => setSelectedKey(key)}
                     />
                     Innings {target.innings} · Over {target.over}
@@ -195,30 +203,33 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
           </fieldset>
 
           <fieldset>
-            <legend className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <legend className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
               Runs in this over
             </legend>
             <div className="mt-2 flex flex-wrap gap-2">
-              {BUCKETS.map((option) => (
-                <label
-                  key={option.value}
-                  className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm ${
-                    bucket === option.value
-                      ? 'border-pitch-400 bg-pitch-500/15 text-white'
-                      : 'border-white/10 bg-white/5 text-slate-300'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`prediction-bucket-${matchId}`}
-                    className="sr-only"
-                    value={option.value}
-                    checked={bucket === option.value}
-                    onChange={() => setBucket(option.value)}
-                  />
-                  {option.label}
-                </label>
-              ))}
+              {BUCKETS.map((option) => {
+                const selected = bucket === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm transition ${
+                      selected
+                        ? 'border-india-blue bg-india-blue/[0.07] font-semibold text-india-blue'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-india-blue/40 hover:text-india-navy'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`prediction-bucket-${matchId}`}
+                      className="sr-only"
+                      value={option.value}
+                      checked={selected}
+                      onChange={() => setBucket(option.value)}
+                    />
+                    {option.label}
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
 
@@ -226,7 +237,7 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
             <button
               type="submit"
               disabled={submitting || !selectedTarget}
-              className="inline-flex items-center justify-center rounded-xl bg-pitch-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-pitch-400 disabled:cursor-not-allowed disabled:opacity-60"
+              className="btn-primary px-4 py-2"
             >
               {submitting ? 'Saving…' : 'Lock prediction'}
             </button>
@@ -236,12 +247,12 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
           </div>
 
           {submitError ? (
-            <p className="text-sm text-rose-300" role="alert">
+            <p className="text-sm text-rose-600" role="alert">
               {submitError}
             </p>
           ) : null}
           {submitNotice ? (
-            <p className="text-sm text-pitch-200" role="status">
+            <p className="text-sm font-medium text-emerald-700" role="status">
               {submitNotice}
             </p>
           ) : null}
@@ -249,28 +260,28 @@ export default function PredictionPanel({ matchId, lastSeq = 0 }) {
       ) : null}
 
       {token ? (
-        <div className="mt-5 border-t border-white/10 pt-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <h4 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
             Your predictions
           </h4>
           {historyError ? (
-            <p className="mt-2 text-sm text-amber-200" role="alert">
+            <p className="mt-2 text-sm text-amber-700" role="alert">
               {historyError}
             </p>
           ) : null}
           {history.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500">No predictions yet.</p>
+            <p className="mt-2 text-sm text-slate-400">No predictions yet.</p>
           ) : (
             <ul className="mt-2 space-y-2" aria-label="Your predictions">
               {history.slice(-8).reverse().map((prediction) => (
                 <li
                   key={prediction.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-sm"
                 >
-                  <span className="text-slate-300">
+                  <span className="text-slate-700">
                     Inn {prediction.innings} · Over {prediction.over} · {prediction.bucket} runs
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-500">
                     {statusLabel(prediction.status)}
                     {prediction.status === 'scored'
                       ? ` · ${prediction.actual_runs} runs · ${prediction.points} pts`

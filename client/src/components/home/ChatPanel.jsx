@@ -29,7 +29,7 @@ function formatTime(value) {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function ChatPanel({ matchId, lastSeq = 0, liveMessages = [] }) {
+export default function ChatPanel({ matchId, lastSeq = 0, liveMessages = [], wide = false }) {
   const auth = useOptionalAuth();
   const token = auth?.token ?? null;
   const [history, setHistory] = useState([]);
@@ -84,44 +84,56 @@ export default function ChatPanel({ matchId, lastSeq = 0, liveMessages = [] }) {
 
   return (
     <div className="card mt-4 p-5 sm:p-6">
-      <div className="flex items-center gap-2">
-        <MessageSquare className="h-4 w-4 text-sky-300" aria-hidden="true" />
-        <h3 className="text-base font-semibold text-white">Fan chat</h3>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-india-blue/[0.08] text-india-blue ring-1 ring-inset ring-india-blue/15">
+          <MessageSquare className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <div>
+          <h3 className="font-display text-xl font-extrabold uppercase leading-none tracking-wide text-india-navy">
+            Fan chat
+          </h3>
+          <p className="mt-1.5 text-xs text-slate-500">Reactions from the stands</p>
+        </div>
       </div>
 
       {loading && messages.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-400">Loading fan chat…</p>
+        <p className="mt-3 text-sm text-slate-500">Loading fan chat…</p>
       ) : null}
 
       {error ? (
-        <p className="mt-3 text-sm text-amber-200" role="alert">
+        <p className="mt-3 text-sm text-amber-700" role="alert">
           {error}
         </p>
       ) : null}
 
       {!loading && !error && messages.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-500">
+        <p className="mt-3 text-sm text-slate-400">
           No messages yet. Be the first to react to the match.
         </p>
       ) : null}
 
       {messages.length > 0 ? (
-        <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1" aria-label="Chat messages">
+        <ul
+          className={`mt-3 max-h-72 overflow-y-auto pr-1 ${
+            wide ? 'grid grid-cols-1 gap-2 lg:grid-cols-2' : 'space-y-2'
+          }`}
+          aria-label="Chat messages"
+        >
           {messages.map((message) => (
             <li
               key={message.id}
-              className="rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-sm"
+              className="rounded-xl border border-india-line bg-white px-3 py-2.5 text-sm"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-semibold text-slate-200">{message.user}</span>
+                <span className="font-semibold text-slate-900">{message.user}</span>
                 <time
                   dateTime={message.created_at}
-                  className="text-[11px] text-slate-500"
+                  className="text-[11px] text-slate-400"
                 >
                   {formatTime(message.created_at)}
                 </time>
               </div>
-              <p className="mt-1 break-words text-slate-300">{message.text}</p>
+              <p className="mt-1 break-words text-slate-600">{message.text}</p>
             </li>
           ))}
         </ul>
@@ -140,27 +152,27 @@ export default function ChatPanel({ matchId, lastSeq = 0, liveMessages = [] }) {
               maxLength={500}
               onChange={(changeEvent) => setText(changeEvent.target.value)}
               placeholder="Share your reaction…"
-              className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-pitch-400 focus:outline-none"
+              className="input-light min-w-0 flex-1"
             />
             <button
               type="submit"
               disabled={submitting || text.trim().length === 0}
-              className="inline-flex items-center justify-center rounded-xl bg-pitch-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-pitch-400 disabled:cursor-not-allowed disabled:opacity-60"
+              className="btn-primary px-4 py-2"
             >
               {submitting ? 'Sending…' : 'Send'}
             </button>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-400">
             Messages are moderated before appearing. 5 messages per 10 seconds.
           </p>
           {submitError ? (
-            <p className="text-sm text-rose-300" role="alert">
+            <p className="text-sm text-rose-600" role="alert">
               {submitError}
             </p>
           ) : null}
         </form>
       ) : (
-        <p className="mt-4 text-sm text-slate-400">
+        <p className="mt-4 text-sm text-slate-500">
           Log in as a fan to join the chat.
         </p>
       )}

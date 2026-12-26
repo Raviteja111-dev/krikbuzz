@@ -7,6 +7,31 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED_MESSAGE = 'Session expired. Please log in again.';
+
+const AUTH_FLOW_PATHS = new Set(['/api/auth/login', '/api/auth/signup']);
+let sessionExpiredHandler = null;
+let sessionExpiryNotified = false;
+
+export function setSessionExpiredHandler(handler) {
+  sessionExpiredHandler = typeof handler === 'function' ? handler : null;
+  sessionExpiryNotified = false;
+}
+
+export function resetSessionExpiryState() {
+  sessionExpiryNotified = false;
+}
+
+function notifySessionExpired() {
+  if (sessionExpiryNotified) return;
+  sessionExpiryNotified = true;
+  try {
+    sessionExpiredHandler?.();
+  } catch {
+    // Session expiry handling must never mask the original API error.
+  }
+}
+
 export async function apiRequest(path, { method = 'GET', body, headers = {}, signal } = {}) {
   let response;
 
@@ -40,6 +65,16 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
     const message =
       (data && typeof data.error === 'string' && data.error) ||
       `Request failed with status ${response.status}`;
+    const authorization = Object.entries(headers).find(
+      ([name]) => name.toLowerCase() === 'authorization',
+    )?.[1];
+    if (
+      response.status === 401 &&
+      authorization &&
+      !AUTH_FLOW_PATHS.has(path)
+    ) {
+      notifySessionExpired();
+    }
     throw new ApiError(message, { status: response.status, data });
   }
 

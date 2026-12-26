@@ -4,6 +4,7 @@ import { formatMatchStatus } from '../../utils/format.js';
 import { formatExternalDateTime } from '../../utils/externalFormat.js';
 import {
   CricketDataSourceBadge,
+  ExternalSourceBadge,
   ExternalProviderNotice,
 } from './ExternalProviderNotice.jsx';
 
@@ -15,23 +16,23 @@ function formatNumber(value, digits = 2) {
 function StatTable({ title, rows, emptyLabel, columns, renderRow }) {
   return (
     <div className="min-w-0">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">{title}</h4>
-      <div className="mt-2 overflow-x-auto rounded-xl border border-white/10 bg-white/[0.015]">
+      <h4 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{title}</h4>
+      <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table aria-label={title} className="w-full min-w-[24rem] text-left text-sm">
-          <thead className="bg-white/[0.03] text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <tr>
               {columns.map((column) => (
                 <th
                   key={column.label}
                   scope="col"
-                  className={`px-3 py-2 font-medium ${column.align ?? ''}`}
+                  className={`border-b border-slate-200 px-3 py-2 font-semibold ${column.align ?? ''}`}
                 >
                   {column.label}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/5">
+          <tbody className="divide-y divide-slate-100">
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="px-3 py-3 text-sm text-slate-500">
@@ -40,7 +41,7 @@ function StatTable({ title, rows, emptyLabel, columns, renderRow }) {
               </tr>
             ) : (
               rows.map((row, index) => (
-                <tr key={`${row.name}-${index}`} className="text-slate-200">
+                <tr key={`${row.name}-${index}`} className="text-slate-700">
                   {renderRow(row)}
                 </tr>
               ))
@@ -58,7 +59,7 @@ function ScorecardInnings({ innings }) {
   const bowling = Array.isArray(innings?.bowling) ? innings.bowling : [];
   return (
     <section aria-label={`${title} scorecard`} className="mt-6">
-      <h4 className="font-display text-xl font-bold uppercase tracking-wide text-white">{title}</h4>
+      <h4 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900">{title}</h4>
       <div className="mt-3 grid gap-5 lg:grid-cols-2">
         <StatTable
           title={`${title} batting`}
@@ -74,8 +75,8 @@ function ScorecardInnings({ innings }) {
           ]}
           renderRow={(batter) => (
             <>
-              <td className="px-3 py-2 font-medium text-white">{batter.name}</td>
-              <td className="px-3 py-2 text-right font-semibold">{batter.runs}</td>
+              <td className="px-3 py-2 font-medium text-slate-900">{batter.name}</td>
+              <td className="px-3 py-2 text-right font-semibold text-slate-900">{batter.runs}</td>
               <td className="px-3 py-2 text-right">{batter.balls}</td>
               <td className="px-3 py-2 text-right">{batter.fours}</td>
               <td className="px-3 py-2 text-right">{batter.sixes}</td>
@@ -98,10 +99,10 @@ function ScorecardInnings({ innings }) {
           ]}
           renderRow={(bowler) => (
             <>
-              <td className="px-3 py-2 font-medium text-white">{bowler.name}</td>
+              <td className="px-3 py-2 font-medium text-slate-900">{bowler.name}</td>
               <td className="px-3 py-2 text-right font-mono">{bowler.overs}</td>
               <td className="px-3 py-2 text-right">{bowler.runs}</td>
-              <td className="px-3 py-2 text-right font-semibold">{bowler.wickets}</td>
+              <td className="px-3 py-2 text-right font-semibold text-slate-900">{bowler.wickets}</td>
               <td className="px-3 py-2 text-right font-mono">{formatNumber(bowler.economy)}</td>
             </>
           )}
@@ -111,7 +112,7 @@ function ScorecardInnings({ innings }) {
   );
 }
 
-function CommentaryList({ commentaryResult, match }) {
+function CommentaryList({ commentaryResult, match, provider }) {
   const deliveries = Array.isArray(commentaryResult?.commentary)
     ? commentaryResult.commentary
     : Array.isArray(match?.commentary)
@@ -124,14 +125,14 @@ function CommentaryList({ commentaryResult, match }) {
         {deliveries.map((delivery, index) => (
           <li
             key={`${delivery.id ?? 'delivery'}-${index}`}
-            className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.015] px-3 py-2.5 text-sm"
+            className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-sm"
           >
-            <span className="metric mt-0.5 shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-xs text-slate-200">
+            <span className="mt-0.5 shrink-0 rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs text-sky-700 ring-1 ring-inset ring-sky-100">
               {index + 1}
             </span>
             <div className="min-w-0">
-              <p className="text-slate-200">{delivery.commentary || 'Delivery update'}</p>
-              <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <p className="text-slate-800">{delivery.commentary || 'Delivery update'}</p>
+              <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-400">
                 {delivery.over ? <span>{delivery.over} ov</span> : null}
                 {delivery.batter ? <span>{delivery.batter}</span> : null}
                 {delivery.bowler ? <span>vs {delivery.bowler}</span> : null}
@@ -148,8 +149,10 @@ function CommentaryList({ commentaryResult, match }) {
   }
 
   return (
-    <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.015] px-4 py-3 text-sm text-slate-400">
-      Ball-by-ball commentary is not available for this match from CricketData API.
+    <p className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3 text-sm text-slate-500">
+      {(provider?.active_provider_name ?? provider?.name ?? 'CricketData API') === 'OpenCricket API'
+        ? 'Ball-by-ball commentary is not available from the OpenCricket API plan.'
+        : 'Ball-by-ball commentary is not available for this match from CricketData API.'}
     </p>
   );
 }
@@ -171,22 +174,22 @@ export default function ExternalMatchDetail({ matchId }) {
             Match scorecard
           </h2>
         </div>
-        <CricketDataSourceBadge />
+        <ExternalSourceBadge provider={provider} />
       </div>
 
       {status === 'loading' ? (
         <div className="card mt-6 p-6 sm:p-8" role="status" aria-busy="true">
           <div className="flex items-center gap-3">
-            <CircleDot className="h-5 w-5 text-signal-cyan" aria-hidden="true" />
-            <p className="text-sm text-slate-300">Loading real match details…</p>
+            <CircleDot className="h-5 w-5 text-sky-500" aria-hidden="true" />
+            <p className="text-sm text-slate-600">Loading real match details…</p>
           </div>
         </div>
       ) : null}
 
       {status === 'not-found' ? (
         <div className="card mt-6 p-6 sm:p-8">
-          <h3 className="text-base font-semibold text-white">Real match not found</h3>
-          <p className="mt-1.5 text-sm text-slate-400">
+          <h3 className="text-base font-bold text-slate-900">Real match not found</h3>
+          <p className="mt-1.5 text-sm text-slate-500">
             This external match is not stored on the server any more.
           </p>
         </div>
@@ -196,10 +199,10 @@ export default function ExternalMatchDetail({ matchId }) {
         <div className="card mt-6 p-6 sm:p-8" role="alert">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="text-base font-semibold text-white">
+              <h3 className="text-base font-bold text-slate-900">
                 Unable to load real match details
               </h3>
-              <p className="mt-1.5 text-sm text-slate-400">
+              <p className="mt-1.5 text-sm text-slate-500">
                 {error || 'The CricketData scorecard could not be loaded right now.'}
               </p>
             </div>
@@ -218,63 +221,66 @@ export default function ExternalMatchDetail({ matchId }) {
             className="card-elevated mt-6 overflow-hidden"
             data-testid={`external-match-detail-${match.id}`}
           >
-            <div className="border-b border-white/10 bg-card-spot p-5 sm:p-6">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`badge ${
-                    match.status === 'live'
-                      ? 'border-pitch-400/30 bg-pitch-500/10 text-pitch-200'
-                      : match.status === 'upcoming'
-                        ? 'border-signal-cyan/25 bg-signal-100/10 text-signal-cyan'
-                        : ''
-                  }`}
-                >
-                  {formatMatchStatus(match.status)}
-                </span>
-                <CricketDataSourceBadge />
-              </div>
-              <h3 className="mt-3 font-display text-2xl font-bold uppercase leading-none tracking-wide text-white sm:text-3xl">
-                {match.name}
-              </h3>
-              <p className="mt-2 text-sm text-slate-400">
-                {match.team1}
-                {match.team2 ? ` vs ${match.team2}` : ''}
-                {match.match_type ? ` · ${String(match.match_type).toUpperCase()}` : ''}
-              </p>
-              {match.provider_status ? (
-                <p className="mt-1 text-sm text-slate-300">{match.provider_status}</p>
-              ) : null}
-              {match.venue ? <p className="mt-1 text-xs text-slate-500">{match.venue}</p> : null}
-              <p className="mt-3 text-xs text-slate-500">
-                Last updated {formatExternalDateTime(match.last_provider_sync_at)}
-              </p>
+            <div className="relative overflow-hidden border-b border-night-800 bg-night-950 p-5 text-white sm:p-6">
+              <div className="absolute inset-y-0 right-0 w-2/3 bg-stadium-light opacity-60" aria-hidden="true" />
+              <div className="relative">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`badge ${
+                      match.status === 'live'
+                        ? 'border-pitch-400/30 bg-pitch-500/15 text-pitch-200'
+                        : match.status === 'upcoming'
+                          ? 'border-sky-400/25 bg-sky-500/15 text-sky-200'
+                          : 'border-white/15 bg-white/5 text-slate-200'
+                    }`}
+                  >
+                    {formatMatchStatus(match.status)}
+                  </span>
+                  <ExternalSourceBadge provider={provider} />
+                </div>
+                <h3 className="mt-3 font-display text-2xl font-bold uppercase leading-none tracking-wide text-white sm:text-3xl">
+                  {match.name}
+                </h3>
+                <p className="mt-2 text-sm text-slate-300">
+                  {match.team1}
+                  {match.team2 ? ` vs ${match.team2}` : ''}
+                  {match.match_type ? ` · ${String(match.match_type).toUpperCase()}` : ''}
+                </p>
+                {match.provider_status ? (
+                  <p className="mt-1 text-sm font-medium text-emerald-200">{match.provider_status}</p>
+                ) : null}
+                {match.venue ? <p className="mt-1 text-xs text-slate-400">{match.venue}</p> : null}
+                <p className="mt-3 text-xs text-slate-400">
+                  Last updated {formatExternalDateTime(match.last_provider_sync_at)}
+                </p>
 
-              {Array.isArray(match.score) && match.score.length > 0 ? (
-                <dl className="mt-5 grid gap-2 sm:grid-cols-2">
-                  {match.score.map((score, index) => (
-                    <div
-                      key={`${score.inning ?? score.team ?? index}-${index}`}
-                      className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3"
-                    >
-                      <dt className="text-xs uppercase tracking-wide text-slate-400">
-                        {score.team || score.inning || 'Innings'}
-                      </dt>
-                      <dd className="metric mt-1 text-xl font-semibold text-white">
-                        {score.runs ?? 0}/{score.wickets ?? 0}{' '}
-                        <span className="font-mono text-xs font-normal text-slate-400">
-                          ({score.overs ?? '0'} ov)
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="mt-4 text-sm text-slate-400">Score not published yet.</p>
-              )}
+                {Array.isArray(match.score) && match.score.length > 0 ? (
+                  <dl className="mt-5 grid gap-2 sm:grid-cols-2">
+                    {match.score.map((score, index) => (
+                      <div
+                        key={`${score.inning ?? score.team ?? index}-${index}`}
+                        className="rounded-xl border border-white/10 bg-white/[0.06] px-3.5 py-3 backdrop-blur"
+                      >
+                        <dt className="text-[11px] uppercase tracking-wider text-slate-300">
+                          {score.team || score.inning || 'Innings'}
+                        </dt>
+                        <dd className="mt-1 font-mono text-xl font-bold text-white">
+                          {score.runs ?? 0}/{score.wickets ?? 0}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-300">
+                            ({score.overs ?? '0'} ov)
+                          </span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="mt-4 text-sm text-slate-300">Score not published yet.</p>
+                )}
+              </div>
             </div>
 
             <div className="p-5 sm:p-6">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+              <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
                 Scorecard
               </h3>
               {Array.isArray(scorecard?.scorecard?.innings) &&
@@ -287,16 +293,20 @@ export default function ExternalMatchDetail({ matchId }) {
                       <ScorecardInnings key={`${innings.inning}-${index}`} innings={innings} />
                     ))
                   : (
-                      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.015] px-4 py-3 text-sm text-slate-400">
+                      <p className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3 text-sm text-slate-500">
                         Detailed scorecard statistics are not available for this match.
                       </p>
                     )}
 
               <div className="mt-8">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
                   Ball-by-ball commentary
                 </h3>
-                <CommentaryList commentaryResult={commentary} match={match} />
+                <CommentaryList
+                  commentaryResult={commentary}
+                  match={match}
+                  provider={provider}
+                />
               </div>
             </div>
           </article>

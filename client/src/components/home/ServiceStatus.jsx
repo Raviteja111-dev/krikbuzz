@@ -11,14 +11,14 @@ export default function ServiceStatus({ health }) {
 
   const iconWrapClass =
     status === 'online'
-      ? 'bg-pitch-500/10 text-pitch-400 ring-pitch-500/20'
+      ? 'bg-emerald-50 text-emerald-600 ring-emerald-200'
       : status === 'offline'
-        ? 'bg-rose-500/10 text-rose-300 ring-rose-500/20'
-        : 'bg-amber-400/10 text-amber-300 ring-amber-400/20';
+        ? 'bg-rose-50 text-rose-600 ring-rose-200'
+        : 'bg-amber-50 text-amber-600 ring-amber-200';
 
   return (
     <section aria-labelledby="status-heading" className="container-page pb-16">
-      <div className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <div className="flex flex-col gap-4 rounded-2xl border border-india-line bg-white p-5 shadow-panel sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div className="flex items-start gap-3">
           <span
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${iconWrapClass}`}
@@ -32,13 +32,13 @@ export default function ServiceStatus({ health }) {
             )}
           </span>
           <div>
-            <h2 id="status-heading" className="text-sm font-semibold text-white">
+            <h2 id="status-heading" className="text-sm font-bold text-slate-900">
               Service status
             </h2>
-            <p className="mt-1 text-sm text-slate-300" role="status" aria-live="polite">
+            <p className="mt-1 text-sm text-slate-600" role="status" aria-live="polite">
               {message}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-400">
               {health?.checkedAt
                 ? `Last checked at ${health.checkedAt.toLocaleTimeString()}`
                 : 'Contacting the server…'}
@@ -50,7 +50,7 @@ export default function ServiceStatus({ health }) {
           <button
             type="button"
             onClick={() => health.retry()}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-pitch-500/40 hover:bg-white/10"
+            className="btn-secondary shrink-0"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Retry

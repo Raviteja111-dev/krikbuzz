@@ -7,7 +7,7 @@ export default function Layout() {
   const health = useApiHealth();
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col bg-transparent">
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>

@@ -1,6 +1,6 @@
 # Krikbuzz Live — Implementation Plan
 
-Last updated: 2026-12-22 (Phase 3 implemented and locally verified; live Supabase and deployment verification blocked)
+Last updated: 2026-12-25 (all phases locally implemented and verified; 319/319 tests pass; live DB/readiness and AI/Redis connectivity verified; live admin login and public deployment blocked)
 Deadline: 27 December 2026, 23:59 IST · Feature freeze: 26 December 2026
 
 Only one phase is executed at a time. A phase is complete only when its tests pass, the build works, the deployed URL is verified (when deployment credentials are available), and `REQUIREMENTS.md` is updated with evidence. No optional feature starts while a mandatory requirement is failing.
@@ -10,7 +10,7 @@ Only one phase is executed at a time. A phase is complete only when its tests pa
 | Original master prompt | Authoritative override | Resolution |
 |---|---|---|
 | Simulator interval 3000 ms | 2500 ms, max gap 3 s, deadline scheduler, single writer | Env defaults to 2500 ms and rejects > 3000 ms; scheduler and advisory lock in Phase 3. |
-| Optional real cricket API (Phase 8) | Remove all external cricket API integration | Not implemented; no `CRICKET_API_*` env; `demo` simulator is the only source. |
+| Optional real cricket API (Phase 8) | Remove all external cricket API integration | Superseded by the project owner on 2026-12-23/24: CricketData integration restored (`docs/API.md` §11, `docs/ARCHITECTURE.md` §10), disabled by default and enabled only via `CRICKET_API_ENABLED=true` with a server-only key. `demo` simulator remains the sole scoring/prediction source. |
 | Gemini preferred for all AI | Groq for moderation; Gemini for commentary + Ask | Separate service modules and keys; moderation never uses Gemini. |
 | Redis optional G1 before G2/PWA | Post-Phase-7 order: G2 → PWA → G1 | Follow override order after mandatory verification. |
 | 50-client local test | Public production URL test required for M3 | M3 cannot be VERIFIED until the public 50-client test passes; local results are reported separately. |
@@ -38,7 +38,7 @@ Verification:
 - Production smoke (`NODE_ENV=production node server/src/server.js` + `npm run smoke`): 6/6 checks pass.
 - Public deployment: BLOCKED — no hosting token/CLI in the environment. `railway.json`, `.nvmrc` and `docs/DEPLOYMENT.md` are prepared; `scripts/smoke.mjs` is ready to verify the public URL.
 
-### Phase 2 — Database, Supabase auth, roles, admin seed — IMPLEMENTED (live Supabase + deployment verification BLOCKED)
+### Phase 2 — Database, Supabase auth, roles, admin seed — IMPLEMENTED (live DB/Auth settings verified 25 Dec 2026; admin login returned 401 and deployment verification BLOCKED)
 
 Scope:
 
@@ -135,9 +135,9 @@ Scope:
 
 Exit gate: M5 VERIFIED.
 
-### Phase 7 — AI commentary and Ask the Match — IMPLEMENTED (real Gemini calls BLOCKED)
+### Phase 7 — AI commentary and Ask the Match — IMPLEMENTED (live Gemini service smoke verified 25 Dec 2026; public route pending deployment)
 
-Implemented: `ai/templateCommentary.service.js` re-exported by `rules.js`, `ai/geminiCommentary.service.js`, `services/commentary.service.js` (post-commit, per-over, seq validation, template-only update, bounded retry, no-subscriber skip), `ai/geminiAsk.service.js`, `services/ask.service.js` (8 grounded intents, deterministic fallback/refusal, 20/60 s quota), `AskPanel` and feed commentary replacement. Tests: `tests/unit/aiCommentary.test.js` (6), `tests/unit/askFacts.test.js` (3), `tests/integration/aiCommentary.integration.test.js` (4), `tests/integration/ask.integration.test.js` (3), `tests/frontend/ask.test.jsx` (3).
+Implemented: `ai/templateCommentary.service.js` re-exported by `rules.js`, `ai/geminiCommentary.service.js` (contextual dismissal checks, wicket contradictions, squad-name validation, detailed per-line result), `ai/geminiAsk.service.js` (`x-goog-api-key` header, `maxOutputTokens: 256`), `services/commentary.service.js` (post-commit, per-over structural validation, per-delivery template fallback, one-per-over squad context, template-only valid-line updates, bounded retry, no-subscriber skip), `services/ask.service.js` (8 grounded intents, deterministic fallback/refusal, 20/60 s quota), `AskPanel` and feed commentary replacement. Tests: `tests/unit/aiCommentary.test.js` (14), `tests/unit/askFacts.test.js` (3), `tests/integration/aiCommentary.integration.test.js` (5), `tests/integration/ask.integration.test.js` (3), `tests/frontend/ask.test.jsx` (3).
 
 Scope:
 
@@ -151,7 +151,7 @@ Exit gate: M6 VERIFIED; M7 verified across all screens; full mandatory regressio
 
 ### Phase 8 — Verification, optional features, final hardening — IMPLEMENTED LOCALLY (live checks BLOCKED)
 
-Implemented after mandatory code: G2 innings summaries (`ai/geminiInningsSummary.service.js`, `services/inningsSummary.service.js`, `GET /:id/summaries`, `InningsSummaryPanel`), PWA (`manifest.webmanifest`, `sw.js`, icons, service-worker registration, localStorage offline snapshot + stale indicator), and G1 Redis bridge (`websocket/redisBridge.js`, `MatchHub` remote presence, optional `REDIS_URL` wiring, local fallback). Tests: `inningsSummary.integration.test.js` (3), `inningsSummary.test.jsx` (3), `pwaAssets.test.js` (3), `offlineScorecard.test.jsx` (3), `redisBridge.test.js` (2). Full suite: 225/225 across 33 files; build passes. Live deployment, real Redis server, real AI calls and manual browser PWA acceptance remain blocked.
+Implemented after mandatory code: G2 innings summaries (`ai/geminiInningsSummary.service.js`, `services/inningsSummary.service.js`, `GET /:id/summaries`, `InningsSummaryPanel`), PWA (`manifest.webmanifest`, `sw.js`, icons, service-worker registration, localStorage offline snapshot + stale indicator), and G1 Redis bridge (`websocket/redisBridge.js`, `MatchHub` remote presence, optional `REDIS_URL` wiring, local fallback). Tests: `inningsSummary.integration.test.js` (3), `inningsSummary.test.jsx` (3), `pwaAssets.test.js` (3), `offlineScorecard.test.jsx` (3), `redisBridge.test.js` (2). Full suite: 319/319 across 51 files after 25 Dec hardening; build passes without size warnings; `npm audit` reports 0 vulnerabilities. Live DB/readiness, Supabase Auth settings, Groq, Gemini and Redis connectivity passed; live admin login returned 401 and public deployment/manual browser PWA acceptance remain blocked/pending.
 
 Order (override #11):
 

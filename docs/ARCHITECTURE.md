@@ -1,8 +1,8 @@
 # Krikbuzz Live — Architecture
 
-Last updated: 2026-12-22 (Phases 1–7, G2, PWA and G1 bridge implemented locally)
+Last updated: 2026-12-25 (Phases 1–7, G2, PWA, G1 bridge and production hardening implemented locally)
 
-> **Implementation status:** 225/225 local tests pass. Live Supabase/Redis/two-instance deployment verification is blocked on credentials. Phase labels below describe the code that shipped.
+> **Implementation status:** 319/319 local tests pass across 51 files; production build succeeds without size warnings; `npm audit` reports 0 vulnerabilities. Live PostgreSQL/readiness, Supabase Auth settings, Groq, Gemini and Redis connectivity were verified on 25 Dec 2026 (configured admin login returned 401). Public deployment, public 50-client load test, live admin login and manual browser acceptance remain blocked/pending. Phase labels below describe the code that shipped.
 
 This document separates what is **implemented now** from what is **designed for later phases**. Nothing below is claimed as working until the requirement tracker records test evidence.
 
@@ -50,7 +50,7 @@ Phase 1 implements the single-service skeleton: Express serves the built React S
   - Static files from `client/dist` with immutable caching for `/assets/*` and `no-cache` for `index.html`.
   - SPA fallback for `GET` requests that are not `/api*` or `/ws`. Hashed assets and fallback are only served when `client/dist/index.html` exists.
 - **Development:** Vite on port 5173 proxies `/api` and `/ws` (WebSocket proxy enabled) to Express on port 3000, so the frontend always uses relative same-origin URLs. No localhost URL is hardcoded in production code.
-- **Graceful shutdown:** on `SIGINT`/`SIGTERM` the server closes WebSocket clients (code 1001), stops accepting connections, ends the `pg` pool and exits. Simulator cleanup hooks will be registered here when added.
+- **Graceful shutdown:** on `SIGINT`/`SIGTERM` (and fatal unhandled rejection/uncaught exception paths) the server closes WebSocket clients (code 1001), stops accepting connections, stops simulator/external sync, closes Redis when configured, ends the `pg` pool and exits. Shutdown is guarded against duplicate invocation, and the pool registers a safe `error` handler that logs only message/code.
 
 ### Current server module map
 
@@ -73,8 +73,8 @@ server/src/
   middleware/rateLimit.js    in-memory per-IP auth rate limiters
   middleware/errorHandler.js JSON parse/size errors, safe 4xx messages, generic 5xx
   scripts/                   migrate.js, seed.js, seedAdmin.js CLIs
-  routes/index.js            mounts /api/health, /api/auth, JSON 404 for unknown /api routes
-  routes/health.routes.js    GET /api/health -> { status: "ok" }
+  routes/index.js            mounts /api/health, /api/ready, /api/auth, JSON 404 for unknown /api routes
+  routes/health.routes.js    GET /api/health -> { status: "ok" }; GET /api/ready -> DB SELECT 1
   routes/auth.routes.js      POST /api/auth/signup, POST /api/auth/login, GET /api/auth/me
   websocket/index.js         /ws upgrade validation, connection lifecycle, heartbeat, ping/pong, close
   websocket/hub.js           MatchHub: per-match client registry + broadcast()
@@ -191,8 +191,8 @@ Modules:
 ```text
 server/src/ai/
   groqModeration.service.js    moderateChatText(text) -> { allowed } | throws ModerationUnavailableError
-  geminiCommentary.service.js  generateOverCommentary(deliveries) -> validated seq->text map
-  geminiAsk.service.js         phraseAnswer(question, facts) -> one short sentence
+  geminiCommentary.service.js  generateOverCommentary(deliveries) / generateOverCommentaryDetailed(deliveries) -> validated per-seq commentary and rejection detail
+  geminiAsk.service.js         phraseAnswer(question, facts) -> one short sentence (maxOutputTokens 256, header API key)
   templateCommentary.service.js deterministic one-line commentary per delivery
 ```
 
@@ -205,9 +205,10 @@ server/src/ai/
 1. On commit, deterministic template commentary is generated and stored in the **same ball row** and included in the ball event immediately. No Gemini call is on the live path.
 2. `commitDelivery` returns an over-completed signal after commit.
 3. An async job collects the deliveries of the completed over and makes **one** Gemini batch request with the exact `seq` list.
-4. Responses are validated: every requested `seq` present at most once, non-empty text, no unknown `seq`. Only validated entries replace template text in `balls.commentary`; the source is recorded.
-5. For each changed ball, publish a separate `{ type: "commentary", seq, text }` event (not a new ball event). The client updates the feed row matching `seq`.
-6. On any Gemini failure/timeout/invalid output, the stored template commentary remains; bounded retry only; future balls unaffected. If no sockets are watching the match, the Gemini request is skipped and template commentary stays.
+4. Mapping structure is validated first: exact requested `seq` coverage, no unknown `seq`, string values. Each delivery line is then validated independently against its own delivery: grounded numbers, no invented four/six, contextual dismissal claims on non-wicket deliveries, contradictory "not out"/"no wicket"/"survives" claims on wicket deliveries, and no non-participating known squad player names.
+5. Only validated lines replace template text in `balls.commentary` and set `commentary_source = 'gemini'`; rejected lines keep the stored template and `commentary_source = 'template'`. Valid lines in the same over are still saved and published.
+6. For each changed ball, publish a separate `{ type: "commentary", seq, text }` event (not a new ball event). The client updates the feed row matching `seq`. Invalid lines are never persisted or published.
+7. Malformed overall mappings, provider failures and timeouts fail safely with bounded retries and leave templates; future overs/balls are unaffected. If no sockets are watching the match, the Gemini request is skipped and template commentary stays. Squad context is loaded from `matches.team1_squad`/`team2_squad` once per over; when unavailable, validation continues against delivery facts and the current batter/bowler only and records `squadContextAvailable: false`.
 
 ### Ask the Match (grounded, refuses unknowns)
 
@@ -255,6 +256,12 @@ Implemented: chat (5/10 s per user), Ask (20/60 s per user) and auth limits, val
 - **G1 scale-out:** run two or more stateless app instances behind the platform's load balancer. Each holds WebSocket clients and subscribes to Redis Pub/Sub channels per match; the single simulator writer (advisory lock) publishes committed events to Redis, and every instance fans out to its local sockets. Replay stays database-backed, so any instance can serve it.
 - **What breaks first at 100,000 fans:** single-process WebSocket connection memory and per-event fan-out CPU/bandwidth, then database connection pressure/replay reads, then notification/AI job latency, then Redis/network throughput. Mitigations: horizontally scaled stateless WS instances, Redis Pub/Sub (or a broker like NATS/Kafka for higher throughput), per-match channels, bounded replay batches with backpressure, DB pooling/read replicas/caching for snapshots, one simulator writer per match, separate AI worker queue and quotas. These capacities are not claimed as tested — only the 50-client public test required by the competition will be measured and recorded.
 
-## 10. External cricket API
+## 10. External cricket API (CricketData.org)
 
-Removed per authoritative override #9. No CricketData/CricAPI/Sportmonks/Entity Sport integration or polling exists; the `demo` simulator is the sole match data source for this build. `CRICKET_API_KEY` and `CRICKET_API_BASE` are intentionally absent from `.env.example` and env validation.
+Optional, backend-only integration (re-enabled per the project owner's request, superseding the earlier removal override). Disabled by default with `CRICKET_API_ENABLED=false`; enable with `CRICKET_API_ENABLED=true` and a server-only `CRICKET_API_KEY`. The provider (`services/cricketDataProvider.js`) never exposes the key to clients or logs and maps failures to sanitized codes (`QUOTA_EXCEEDED`, `UNAUTHORIZED`, `FEATURE_UNAVAILABLE`, `TIMEOUT`, `NETWORK`, `INVALID_RESPONSE`, `UNAVAILABLE`).
+
+- Durable UTC-daily quota in `cricket_api_quota` (`CRICKET_API_DAILY_LIMIT`, default 100) is reserved atomically before every provider request; once exhausted, no further provider calls are made until the next UTC day and cached rows stay readable with an explicit stale/quota state.
+- `services/externalMatches.service.js` syncs `currentMatches`, bounded scorecards (`maxScorecardsPerSync=2`) and ball-by-ball (`maxCommentaryPerSync=1`), normalizes payloads and stores them only in isolated `external_matches` / `cricket_provider_state` tables. External matches never enter simulator scoring, predictions, chat, Ask, or seed data.
+- `services/externalSyncPoller.js` runs one sync on startup and then once per hour (`CRICKET_API_POLL_INTERVAL_MS`, default 3,600,000 ms). Provider broadcasts go only to WebSocket clients subscribed to the external match's internal id as `{type:'external_match', data_source:'external', ...}` events without a simulator `seq`.
+- Secondary provider OpenCricket uses server-only `OPENCRICKET_API_KEY` and `OPENCRICKET_API_BASE_URL` placeholders (never credentials in docs) and migration `004_opencricket_quota.sql`, which adds the monthly `cricket_api_monthly_quota` quota table.
+- Public read routes live under `/api/external-matches` (list, detail, scorecard, commentary, provider-status) with `Cache-Control: no-store`. When commentary is unavailable for a match or plan, the API reports `available:false` with an honest reason instead of fabricating deliveries.

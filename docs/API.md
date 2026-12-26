@@ -23,6 +23,17 @@ GET /api/health
 - `200`, `Content-Type: application/json`, `Cache-Control: no-store`.
 - Dependency details, if added later for diagnostics, will not change this response shape.
 
+### `GET /api/ready` — Implemented
+
+Public readiness probe. Runs `SELECT 1` against the configured PostgreSQL pool:
+
+```json
+{ "status": "ready" }
+```
+
+- `200` with `Cache-Control: no-store` when the database responds.
+- `503` with `{ "status": "unavailable" }` when the pool is absent or the query fails. No internal error details are returned.
+
 ---
 
 ## 2. Authentication
@@ -318,7 +329,7 @@ Response `200`:
 
 Grounding contract:
 
-- The backend classifies the question, computes the exact answer from PostgreSQL using deterministic logic, and gives Gemini only those verified facts for phrasing.
+- The backend classifies the question, computes the exact answer from PostgreSQL using deterministic logic, and gives Gemini only those verified facts for phrasing. Gemini requests keep the API key in the `x-goog-api-key` header (never URL query), use `maxOutputTokens: 256`, and validate answer numbers against the verified facts.
 - Supported examples: top scorer, wickets fallen, current run rate, runs in the last over, top wicket-taker, overs completed, current score, boundary count.
 - Unsupported questions or insufficient data return a refusal such as `"I don't have enough match data to answer that yet."` — never an invented number.
 - If Gemini phrasing is unavailable, the server returns the deterministic phrasing of the verified facts (or a safe error if phrasing cannot be produced) without changing any statistic.
@@ -387,7 +398,7 @@ Every committed delivery is sent to every connected client watching the match as
 
 ### Commentary update — Implemented (Phase 7)
 
-After an over completes, Gemini batch commentary replaces stored template text per validated `seq`. Each changed ball emits:
+After an over completes, Gemini batch commentary replaces stored template text only for individually validated lines (exact requested `seq` mapping; contextual dismissal claims; grounded numbers; no non-participating known squad names). Valid lines in the same over still update even when other lines are rejected and keep their template. Each changed ball emits:
 
 ```json
 { "type": "commentary", "seq": 101, "text": "Driven beautifully through the covers for four!" }
@@ -502,4 +513,4 @@ WebSocket clients may subscribe to an external match's internal `id`. Provider u
 }
 ```
 
-External events have no simulator `seq`. Ball-by-ball commentary depends on the configured CricketData plan; when unavailable it is never fabricated. Endpoint access on the Lifetime Free plan has not been verified against a live paid/authenticated account.
+External events have no simulator `seq`. Ball-by-ball commentary depends on the configured CricketData plan; when unavailable it is never fabricated. Verified against the live free-plan key on 2026-12-24: `currentMatches` and `match_scorecard` return `status:"success"`, while `match_bbb` returns `status:"failure"` (`ERR: Not able to get BBB for match ...`), which is surfaced as commentary `available:false` / `status:"unavailable"`.

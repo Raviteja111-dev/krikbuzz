@@ -1,12 +1,12 @@
 # Krikbuzz Live — Deployment
 
-Last updated: 2026-12-22 (through Phase 8 local implementation)
+Last updated: 2026-12-25 (local hardening complete; deployment still blocked on credentials)
 
 ## 1. Current deployment status
 
 **BLOCKED — no public URL yet.**
 
-Local status (22 Dec 2026): `npm run build` succeeds with PWA assets; 225/225 tests pass across 33 files; the dummy-env local production server passes all 9/9 smoke checks (including PWA assets and WebSocket ping/pong). Real-database behavior (simulator, replay, auth against live Supabase) still requires credentials.
+Local status (25 Dec 2026): `npm run build` succeeds without size warnings; 319/319 tests pass across 51 files; `npm audit` reports 0 vulnerabilities (zod 4.6.7 and react-router-dom 7.18.8 have no reported advisories in this install); the production server passes all 9/9 smoke checks against the configured PostgreSQL project with simulator/external sync disabled (`/api/ready` 200, `/api/matches` 200). Live provider connectivity passed for Supabase Auth settings, Groq, Gemini and Redis. The configured admin login returned 401, so live signup/login/admin-seed and public deployment verification remain blocked until valid credentials/hosting exist. Configure the platform readiness probe to `/api/ready` (DB-aware) while retaining `/api/health` as the liveness endpoint.
 
 The build environment has no hosting provider credentials or CLI:
 
@@ -48,7 +48,8 @@ Equivalent settings for any always-on Node host:
 | Install | `npm ci` (dev dependencies included at build time) |
 | Build | `npm run build` |
 | Start | `npm start` |
-| Health check path | `/api/health` |
+| Liveness path | `/api/health` |
+| Readiness path | `/api/ready` (runs `SELECT 1`; 503 when DB unavailable) |
 | WebSocket | Enabled/passthrough on same service (no separate WS service) |
 | Port | Platform `PORT` env var (defaults to 3000) |
 
@@ -93,8 +94,14 @@ Copy `.env.example` and configure per environment. Never commit `.env`; never ex
 | `SIMULATOR_INTERVAL_MS=2500` | Phase 3 | Validated range 500–3000 ms; default 2500 ms |
 | `AI_COMMENTARY_ENABLED`, `AI_MODERATION_ENABLED` | Phase 6/7 | Feature toggles |
 | `REDIS_URL` | G1 (optional) | Enables Redis Pub/Sub bridge (`krikbuzz:events` / `krikbuzz:presence`) for multi-instance fan-out; without it delivery is local-only. Redis unavailable ⇒ graceful local fallback |
+| `CRICKET_API_ENABLED` | External CricketData (optional) | Default `false`; set `true` to run the hourly CricketData sync poller |
+| `CRICKET_API_KEY` | External CricketData (optional) | Server-only CricketData.org key; never sent to clients or logged. Required when enabled |
+| `CRICKET_API_BASE_URL` | External CricketData (optional) | Defaults to `https://api.cricapi.com/v1` |
+| `CRICKET_API_POLL_INTERVAL_MS`, `CRICKET_API_DAILY_LIMIT` | External CricketData (optional) | Defaults `3600000` ms (hourly) and `100` hits/day; quota is reserved durably per UTC day |
+| `OPENCRICKET_API_KEY` | Secondary OpenCricket provider (optional) | Server-only placeholder (`your-opencricket-api-key` in `.env.example`); never sent to clients or logged |
+| `OPENCRICKET_API_BASE_URL` | Secondary OpenCricket provider (optional) | Defaults to `https://opencricketapi.com/v1`; migration `004_opencricket_quota.sql` adds the monthly quota table |
 
-`CRICKET_API_KEY` and `CRICKET_API_BASE` are intentionally removed per authoritative override #9.
+`CRICKET_API_BASE` is the legacy name and is ignored; use `CRICKET_API_BASE_URL`. With conservative defaults a sync consumes at most 4 hits (list + 2 scorecards + 1 commentary), so 24 hourly syncs stay within the free 100 hits/day limit.
 
 Secrets are validated at startup with Zod; invalid configuration fails fast with a clear message that never includes secret values. The server also refuses to start without `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, listing only the missing variable names. The structured logger redacts keys matching password/secret/token/API-key/connection names, and seed/migration scripts redact secret values from error output.
 
@@ -137,17 +144,23 @@ Secrets are validated at startup with Zod; invalid configuration fails fast with
 
 | Check | Result |
 |---|---|
-| Full test suite | PASS locally — 225/225 across 33 files (PGlite, fake AI, two-instance Redis-protocol bridge, jsdom) |
-| Production build | PASS locally — Vite 6.4.6; HTML 1.08 kB, CSS 22.28 kB, JS 311.96 kB; manifest/SW/icons emitted |
-| Local smoke with dummy-format DB/Supabase env | PASS — 9/9 checks (health, SPA root/fallback, API 404, auth 401/400, hashed JS asset, PWA manifest/SW/icon, WS ping/pong) |
-| Local smoke with real DB (simulator/replay/auth) | NOT RUN — blocked on credentials |
-| Real Redis Pub/Sub across two deployed instances | NOT RUN — no Redis server or hosting credentials; two-instance fan-out/presence/fallback tested against a RESP broker |
-| Public PWA install/offline, real AI, public 50-client test | NOT RUN — blocked on deployment/credentials |
+| Full test suite | PASS locally — 319/319 across 51 files (PGlite, fake AI, two-instance Redis-protocol bridge, jsdom) after 25 Dec hardening |
+| Production build | PASS locally — Vite build succeeds without size warnings; PWA manifest/SW/icons emitted |
+| Production dependency audit | PASS — `npm audit` reports 0 vulnerabilities total |
+| Live PostgreSQL/WebSocket smoke | PASS — 9/9 production smoke checks, `/api/ready` 200, `/api/matches` 200 with simulator/external sync disabled |
+| Live AI/Redis connectivity | PASS — Groq moderation SAFE; Gemini commentary/Ask/innings summary 200; Redis PING PONG; Supabase Auth settings 200 |
+| Live admin login | FAIL — configured `ADMIN_EMAIL`/`ADMIN_PASSWORD` returned 401; re-verify with valid credentials |
+| Readiness contract | PASS — `/api/ready` tests cover missing pool, healthy `SELECT 1` and query failure |
+| Local smoke with dummy-format DB/Supabase env | SUPERSEDED — earlier 8-check run; 25 Dec 9-check smoke fails WS match validation without a reachable DB; configured-DB smoke passed 9/9 |
+| Local smoke with configured DB (simulator/external sync disabled) | PASS — 9/9 checks (see above); simulator cadence/replay/auth against live data still need verification |
+| Real Redis Pub/Sub across two deployed instances | NOT RUN — live Redis PING succeeded; two-instance fan-out/presence/fallback tested against a RESP-protocol broker |
+| Public PWA install/offline, public AI routes, public 50-client test | NOT RUN — live AI service calls passed; public URL-dependent acceptance pending deployment |
 
 ## 6. Production verification checklist (all phases)
 
 - [ ] Public homepage returns the built React SPA (200, `text/html`).
 - [ ] `/api/health` returns `{ "status": "ok" }`.
+- [ ] `/api/ready` returns 200 `{ "status": "ready" }` while PostgreSQL is reachable and 503 `{ "status": "unavailable" }` when it is not.
 - [ ] Unknown `/api/*` returns JSON 404, not HTML.
 - [ ] Hashed assets use immutable cache headers; `index.html` is `no-cache`.
 - [ ] HTTPS and WSS work on the same host.

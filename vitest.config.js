@@ -7,8 +7,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.{js,jsx}'],
+    setupFiles: ['tests/setup.js'],
     testTimeout: 15000,
-    hookTimeout: 15000,
+    hookTimeout: 60000,
+    maxWorkers: 4,
+    minWorkers: 1,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

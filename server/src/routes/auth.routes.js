@@ -9,12 +9,12 @@ export function createAuthRouter({ authService, authMiddleware }) {
 
   const signupLimiter = createRateLimiter({
     windowMs: TEN_MINUTES_MS,
-    max: 30,
+    max: 200,
     message: 'Too many signup attempts. Please try again later.',
   });
   const loginLimiter = createRateLimiter({
     windowMs: TEN_MINUTES_MS,
-    max: 60,
+    max: 200,
     message: 'Too many login attempts. Please try again later.',
   });
 

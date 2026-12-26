@@ -11,8 +11,8 @@ export class AdminSeedError extends Error {
 export const adminSeedSchema = z.object({
   email: z
     .string({
-      required_error: 'ADMIN_EMAIL is required',
-      invalid_type_error: 'ADMIN_EMAIL must be a string',
+      error: (issue) =>
+        issue.input === undefined ? 'ADMIN_EMAIL is required' : 'ADMIN_EMAIL must be a string',
     })
     .trim()
     .toLowerCase()
@@ -21,13 +21,17 @@ export const adminSeedSchema = z.object({
     .email('ADMIN_EMAIL must be a valid email address'),
   password: z
     .string({
-      required_error: 'ADMIN_PASSWORD is required',
-      invalid_type_error: 'ADMIN_PASSWORD must be a string',
+      error: (issue) =>
+        issue.input === undefined
+          ? 'ADMIN_PASSWORD is required'
+          : 'ADMIN_PASSWORD must be a string',
     })
     .min(6, 'ADMIN_PASSWORD must be at least 6 characters')
     .max(72, 'ADMIN_PASSWORD must be at most 72 characters'),
   name: z
-    .string({ invalid_type_error: 'ADMIN_NAME must be a string' })
+    .string({
+      error: () => 'ADMIN_NAME must be a string',
+    })
     .trim()
     .min(2, 'ADMIN_NAME must be at least 2 characters')
     .max(60, 'ADMIN_NAME must be at most 60 characters')

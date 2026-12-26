@@ -38,6 +38,26 @@ const optionalPostgresUrl = z.preprocess(
     .optional(),
 );
 
+const optionalRedisUrl = z.preprocess(
+  blankToUndefined,
+  z
+    .string()
+    .min(1)
+    .refine(
+      (value) => {
+        if (!/^rediss?:\/\//i.test(value)) return false;
+        try {
+          const url = new URL(value);
+          return Boolean(url.hostname);
+        } catch {
+          return false;
+        }
+      },
+      { message: 'must be a redis:// or rediss:// URL' },
+    )
+    .optional(),
+);
+
 const booleanString = (defaultValue) =>
   z.preprocess((value) => {
     if (value === undefined || value === null || value === '') return defaultValue;
@@ -64,22 +84,24 @@ export const envSchema = z.object({
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   GROQ_API_KEY: optionalString,
-  GROQ_MODERATION_MODEL: z.string().min(1).default('meta-llama/llama-guard-4-12b'),
+  GROQ_MODERATION_MODEL: z.string().min(1).default('openai/gpt-oss-20b'),
   GEMINI_API_KEY: optionalString,
-  GEMINI_COMMENTARY_MODEL: z.string().min(1).default('gemini-2.5-flash'),
-  GEMINI_ASK_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  GEMINI_COMMENTARY_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  GEMINI_ASK_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   ADMIN_EMAIL: optionalString,
   ADMIN_PASSWORD: optionalString,
   SIMULATOR_ENABLED: booleanString(true),
   SIMULATOR_INTERVAL_MS: z.coerce.number().int().min(500).max(3000).default(2500),
   AI_COMMENTARY_ENABLED: booleanString(true),
   AI_MODERATION_ENABLED: booleanString(true),
-  REDIS_URL: optionalString,
+  REDIS_URL: optionalRedisUrl,
   CRICKET_API_KEY: optionalString,
   CRICKET_API_BASE_URL: optionalUrl.default('https://api.cricapi.com/v1'),
   CRICKET_API_ENABLED: booleanString(false),
   CRICKET_API_POLL_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
   CRICKET_API_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(100),
+  OPENCRICKET_API_KEY: optionalString,
+  OPENCRICKET_API_BASE_URL: optionalUrl.default('https://opencricketapi.com/v1'),
 });
 
 export const REQUIRED_RUNTIME_VARS = [

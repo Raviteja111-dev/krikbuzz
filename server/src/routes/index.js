@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { healthRouter } from './health.routes.js';
+import { createHealthRouter, createReadyRouter } from './health.routes.js';
 import { createAuthRouter } from './auth.routes.js';
 import { createMatchesRouter } from './matches.routes.js';
 import { createExternalMatchesRouter } from './externalMatches.routes.js';
@@ -16,12 +16,14 @@ export function createApiRouter({
   askService,
   inningsSummaryService,
   externalMatchesService,
+  dbPool,
   logger = defaultLogger,
 } = {}) {
   const router = Router();
   const authMiddleware = createAuthMiddleware({ authService, logger });
 
-  router.use('/health', healthRouter);
+  router.use('/health', createHealthRouter());
+  router.use('/ready', createReadyRouter({ dbPool, logger }));
   router.use('/auth', createAuthRouter({ authService, authMiddleware }));
   router.use(
     '/matches',

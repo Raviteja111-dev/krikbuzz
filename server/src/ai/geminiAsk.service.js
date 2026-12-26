@@ -1,18 +1,14 @@
-const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+import {
+  DEFAULT_GEMINI_BASE_URL,
+  buildGeminiGenerationConfig,
+  extractGeminiText,
+  geminiGenerateContentUrl,
+  geminiHeaders,
+} from './geminiShared.js';
 
 function extractNumbers(value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value ?? {});
   return (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-}
-
-function extractText(data) {
-  const parts = data?.candidates?.[0]?.content?.parts;
-  if (!Array.isArray(parts)) return null;
-  const text = parts
-    .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-    .join('')
-    .trim();
-  return text || null;
 }
 
 export function isGroundedAnswer(answer, facts) {
@@ -28,11 +24,12 @@ export function isGroundedAnswer(answer, facts) {
 
 export function createGeminiAskService({
   apiKey,
-  model = 'gemini-2.5-flash',
+  model = 'gemini-3.5-flash-lite',
   enabled = true,
-  baseUrl = DEFAULT_BASE_URL,
+  baseUrl = DEFAULT_GEMINI_BASE_URL,
   fetchImpl,
   timeoutMs = 8000,
+  logger = null,
 } = {}) {
   async function phraseAnswer(question, facts, { fallbackAnswer } = {}) {
     const fallback = typeof fallbackAnswer === 'string' ? fallbackAnswer : '';
@@ -52,35 +49,43 @@ export function createGeminiAskService({
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
-      response = await fetchFn(
-        `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.2,
-              maxOutputTokens: 80,
-            },
+      response = await fetchFn(geminiGenerateContentUrl(baseUrl, model), {
+        method: 'POST',
+        signal: controller.signal,
+        headers: geminiHeaders(apiKey),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: buildGeminiGenerationConfig({
+            model,
+            temperature: 0.2,
+            maxOutputTokens: 256,
           }),
-        },
-      );
-    } catch {
+        }),
+      });
+    } catch (error) {
+      logger?.warn?.('Gemini ask request failed', {
+        model,
+        message: error?.message,
+      });
       return fallback;
     } finally {
       clearTimeout(timeout);
     }
 
-    if (!response?.ok) return fallback;
+    if (!response?.ok) {
+      logger?.warn?.('Gemini ask provider returned an error', {
+        model,
+        status: response?.status,
+      });
+      return fallback;
+    }
     let data;
     try {
       data = await response.json();
     } catch {
       return fallback;
     }
-    const text = extractText(data);
+    const text = extractGeminiText(data);
     if (!text) return fallback;
     return isGroundedAnswer(text, facts) ? text : fallback;
   }

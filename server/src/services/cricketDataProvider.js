@@ -190,10 +190,15 @@ function normalizeBatting(raw) {
       const sixes = asNonNegativeInt(entry['6s'] ?? entry.sixes, 0);
       const strikeRate = balls > 0 ? Math.round((runs * 10000) / balls) / 100 : 0;
       const dismissal =
-        clampText(entry['dismissal-wicket']?.dismissal, 200) ||
-        clampText(entry['dismissal-info'], 200) ||
-        clampText(entry.dismissal, 200) ||
-        clampText(entry['dismissal-info']?.dismissal, 200);
+        clampText(entry['dismissal-text'], 200) ||
+        clampText(
+          typeof entry['dismissal-wicket'] === 'object'
+            ? entry['dismissal-wicket']?.dismissal
+            : entry['dismissal-wicket'],
+          200,
+        ) ||
+        clampText(entry['dismissal-info']?.dismissal, 200) ||
+        clampText(entry.dismissal, 200);
       return {
         name,
         runs,
@@ -319,7 +324,11 @@ function classifyFailure(reason) {
   if (/(invalid api key|api key|unauthori[sz]ed|not authori[sz]ed|access denied)/i.test(reason)) {
     return new CricketProviderError('UNAUTHORIZED', 'CricketData API rejected the configured API key.');
   }
-  if (/(not available|upgrade|paid|subscription|not included|not part|unavailable|blocked)/i.test(reason)) {
+  if (
+    /(not able to get bbb|bbb (?:not|un)available|ball[ -]by[ -]ball.*(?:not|un)available|not available|upgrade|paid|subscription|not included|not part|unavailable|blocked)/i.test(
+      reason,
+    )
+  ) {
     return new CricketProviderError(
       'FEATURE_UNAVAILABLE',
       'This CricketData API endpoint is not available for the configured plan.',

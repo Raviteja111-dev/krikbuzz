@@ -248,6 +248,7 @@ export function createMatchesRepository(pool) {
   }
 
   return {
+    findMatch,
     listMatches,
     listSnapshots,
     getSnapshot,

@@ -26,11 +26,12 @@ function parseModerationOutput(content) {
 
 export function createGroqModerationService({
   apiKey,
-  model = 'meta-llama/llama-guard-4-12b',
+  model = 'openai/gpt-oss-20b',
   enabled = true,
   endpoint = DEFAULT_ENDPOINT,
   fetchImpl,
   timeoutMs = 5000,
+  logger = null,
 } = {}) {
   async function moderateChatText(text) {
     if (!enabled || !apiKey) {
@@ -56,7 +57,8 @@ export function createGroqModerationService({
         body: JSON.stringify({
           model,
           temperature: 0,
-          max_tokens: 20,
+          max_tokens: 200,
+          ...(/gpt-oss/i.test(String(model)) ? { reasoning_effort: 'low' } : {}),
           messages: [
             {
               role: 'system',
@@ -71,6 +73,10 @@ export function createGroqModerationService({
         }),
       });
     } catch (error) {
+      logger?.warn?.('Groq moderation request failed', {
+        model,
+        message: error?.message,
+      });
       throw new ModerationUnavailableError('Chat moderation provider is unavailable', {
         cause: error,
       });
@@ -79,6 +85,10 @@ export function createGroqModerationService({
     }
 
     if (!response?.ok) {
+      logger?.warn?.('Groq moderation provider returned an error', {
+        model,
+        status: response?.status,
+      });
       throw new ModerationUnavailableError('Chat moderation provider is unavailable');
     }
 
@@ -86,13 +96,25 @@ export function createGroqModerationService({
     try {
       data = await response.json();
     } catch (error) {
+      logger?.warn?.('Groq moderation returned invalid JSON', {
+        model,
+        message: error?.message,
+      });
       throw new ModerationUnavailableError('Moderation provider returned an invalid response', {
         cause: error,
       });
     }
 
     const content = data?.choices?.[0]?.message?.content;
-    return parseModerationOutput(content);
+    try {
+      return parseModerationOutput(content);
+    } catch (error) {
+      logger?.warn?.('Groq moderation returned an invalid classification', {
+        model,
+        message: error?.message,
+      });
+      throw error;
+    }
   }
 
   return { moderateChatText };

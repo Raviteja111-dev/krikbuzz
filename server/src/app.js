@@ -23,6 +23,7 @@ export function createApp({
   askService,
   inningsSummaryService,
   externalMatchesService,
+  dbPool,
 } = {}) {
   const app = express();
   const isProduction = config.NODE_ENV === 'production';
@@ -83,6 +84,7 @@ export function createApp({
       askService,
       inningsSummaryService,
       externalMatchesService,
+      dbPool,
       logger,
     }),
   );

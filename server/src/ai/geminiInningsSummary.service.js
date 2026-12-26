@@ -1,3 +1,11 @@
+import {
+  DEFAULT_GEMINI_BASE_URL,
+  buildGeminiGenerationConfig,
+  extractGeminiText,
+  geminiGenerateContentUrl,
+  geminiHeaders,
+} from './geminiShared.js';
+
 export class InningsSummaryGenerationError extends Error {
   constructor(message, options = {}) {
     super(message);
@@ -5,8 +13,6 @@ export class InningsSummaryGenerationError extends Error {
     if (options.cause) this.cause = options.cause;
   }
 }
-
-const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
 function extractNumbers(value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value ?? {});
@@ -104,11 +110,12 @@ export function validateInningsSummary(output, facts) {
 
 export function createGeminiInningsSummaryService({
   apiKey,
-  model = 'gemini-2.5-flash',
+  model = 'gemini-3.5-flash-lite',
   enabled = true,
-  baseUrl = DEFAULT_BASE_URL,
+  baseUrl = DEFAULT_GEMINI_BASE_URL,
   fetchImpl,
   timeoutMs = 8000,
+  logger = null,
 } = {}) {
   async function generateInningsSummary({ innings, balls, facts }) {
     if (!enabled || !apiKey) {
@@ -133,22 +140,25 @@ export function createGeminiInningsSummaryService({
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
-      response = await fetchFn(
-        `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.3,
-              responseMimeType: 'application/json',
-            },
+      response = await fetchFn(geminiGenerateContentUrl(baseUrl, model), {
+        method: 'POST',
+        signal: controller.signal,
+        headers: geminiHeaders(apiKey),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: buildGeminiGenerationConfig({
+            model,
+            temperature: 0.3,
+            maxOutputTokens: 1024,
+            responseMimeType: 'application/json',
           }),
-        },
-      );
+        }),
+      });
     } catch (error) {
+      logger?.warn?.('Gemini innings summary request failed', {
+        model,
+        message: error?.message,
+      });
       throw new InningsSummaryGenerationError('Gemini innings summary request failed', {
         cause: error,
       });
@@ -157,6 +167,10 @@ export function createGeminiInningsSummaryService({
     }
 
     if (!response?.ok) {
+      logger?.warn?.('Gemini innings summary provider returned an error', {
+        model,
+        status: response?.status,
+      });
       throw new InningsSummaryGenerationError('Gemini innings summary provider is unavailable');
     }
     let data;
@@ -167,13 +181,7 @@ export function createGeminiInningsSummaryService({
         cause: error,
       });
     }
-    const parts = data?.candidates?.[0]?.content?.parts;
-    const text = Array.isArray(parts)
-      ? parts
-          .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-          .join('')
-          .trim()
-      : '';
+    const text = extractGeminiText(data);
     if (!text) {
       throw new InningsSummaryGenerationError('Gemini innings summary response was empty');
     }

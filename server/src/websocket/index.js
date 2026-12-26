@@ -6,6 +6,7 @@ import { logger as defaultLogger } from '../utils/logger.js';
 const MATCH_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const HEARTBEAT_INTERVAL_MS = 30_000;
+const DEFAULT_MAX_CONNECTIONS = 500;
 const REPLAY_BATCH_SIZE = 500;
 const STATUS_TEXT = {
   400: 'Bad Request',
@@ -104,6 +105,7 @@ export function attachWebSocketServer(
     matchesRepository = null,
     externalMatchesRepository = null,
     replayBatchSize = REPLAY_BATCH_SIZE,
+    maxConnections = DEFAULT_MAX_CONNECTIONS,
   } = {},
 ) {
   const wss = new WebSocketServer({
@@ -113,11 +115,21 @@ export function attachWebSocketServer(
     maxPayload: MAX_PAYLOAD_BYTES,
   });
 
+  const connectionLimit =
+    Number.isInteger(maxConnections) && maxConnections > 0
+      ? maxConnections
+      : DEFAULT_MAX_CONNECTIONS;
+
   const onUpgrade = (req, socket, head) => {
     const parsed = parseSocketQuery(req.url);
 
     if (!parsed.ok) {
       rejectUpgrade(socket, parsed.status, parsed.error);
+      return;
+    }
+
+    if (hub.totalClients() >= connectionLimit) {
+      rejectUpgrade(socket, 503, 'Too many WebSocket connections');
       return;
     }
 
@@ -236,6 +248,10 @@ export function attachWebSocketServer(
       ws.close(1008, 'Invalid connection parameters');
       return;
     }
+    if (hub.totalClients() >= connectionLimit) {
+      ws.close(1013, 'Too many WebSocket connections');
+      return;
+    }
 
     const client = {
       ws,
@@ -271,6 +287,7 @@ export function attachWebSocketServer(
       try {
         message = JSON.parse(data.toString('utf8'));
       } catch {
+        safeSend(ws, { type: 'error', error: 'Invalid JSON message' });
         return;
       }
 

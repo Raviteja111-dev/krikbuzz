@@ -5,6 +5,11 @@ import {
   normalizeProviderMatch,
   normalizeScorecard,
 } from './cricketDataProvider.js';
+import {
+  normalizeOpenCricketDeliveries,
+  normalizeOpenCricketMatch,
+  normalizeOpenCricketScorecard,
+} from '../providers/openCricketProvider.js';
 
 const PROVIDER = 'cricketdata';
 const PROVIDER_NAME = 'CricketData API';
@@ -39,6 +44,24 @@ function commentarySignature(commentary) {
   return JSON.stringify(commentary ?? []);
 }
 
+function mergeUniqueDeliveries(existing, incoming) {
+  const map = new Map();
+  for (const delivery of [...(Array.isArray(existing) ? existing : []), ...(Array.isArray(incoming) ? incoming : [])]) {
+    if (!delivery || typeof delivery !== 'object') continue;
+    const id = String(delivery.id ?? '').trim();
+    const sequence = [
+      delivery.inning ?? '',
+      delivery.over ?? '',
+      delivery.batter ?? '',
+      delivery.bowler ?? '',
+      delivery.runs ?? 0,
+      delivery.wickets ?? 0,
+    ].join('|');
+    map.set(id || `seq:${sequence}`, delivery);
+  }
+  return Array.from(map.values()).slice(-200);
+}
+
 export function toExternalEvent(snapshot) {
   const latestScore = snapshot.score.at(-1) ?? null;
   const latestBall = snapshot.commentary[0] ?? null;
@@ -63,11 +86,14 @@ export function toExternalEvent(snapshot) {
 
 export function createExternalMatchesService({
   provider,
+  secondaryProvider = null,
   repository,
   quota,
+  secondaryQuota = null,
   publish = () => {},
   logger = defaultLogger,
   dailyLimit = 100,
+  secondaryMonthlyLimit = 1000,
   pollIntervalMs = 3_600_000,
   maxScorecardsPerSync = 2,
   maxCommentaryPerSync = 1,
@@ -85,6 +111,7 @@ export function createExternalMatchesService({
   }
 
   let syncing = false;
+  let activeProviderName = 'cricketdata';
 
   function currentNow() {
     const value = now();
@@ -111,8 +138,24 @@ export function createExternalMatchesService({
     }
   }
 
-  async function callWithQuota(endpoint, fn) {
-    const reservation = await quota.reserve({ dailyLimit });
+  function shouldUseSecondary(code) {
+    return [
+      'QUOTA_EXCEEDED',
+      'QUOTA_EXHAUSTED',
+      'TIMEOUT',
+      'UNAVAILABLE',
+      'NETWORK',
+      'DISABLED',
+      'NOT_CONFIGURED',
+    ].includes(code);
+  }
+
+  async function callWithQuota(endpoint, fn, providerName = 'cricketdata') {
+    const isSecondary = providerName === 'opencricket';
+    const providerQuota = isSecondary ? secondaryQuota : quota;
+    const reservation = isSecondary
+      ? await providerQuota.reserveMonthly({ monthlyLimit: secondaryMonthlyLimit })
+      : await providerQuota.reserve({ dailyLimit });
     if (!reservation.allowed) {
       return { ok: false, code: 'QUOTA_EXHAUSTED' };
     }
@@ -123,9 +166,14 @@ export function createExternalMatchesService({
     } catch (error) {
       const code = error?.code ?? 'PROVIDER_ERROR';
       if (code === 'QUOTA_EXCEEDED') {
-        await quota.markExhausted({ dailyLimit });
+        if (isSecondary) await providerQuota.markMonthlyExhausted({ monthlyLimit: secondaryMonthlyLimit });
+        else await providerQuota.markExhausted({ dailyLimit });
       }
-      logger.warn('CricketData API request failed', { endpoint, code });
+      logger.warn('External cricket API request failed', {
+        provider: providerName,
+        endpoint,
+        code,
+      });
       return { ok: false, code };
     }
   }
@@ -133,7 +181,12 @@ export function createExternalMatchesService({
   async function getProviderStatus() {
     const readyReason = notReadyReason();
     const quotaStatus = await quota.getStatus({ dailyLimit });
+    let secondaryQuotaStatus = null;
+    if (secondaryQuota) {
+      secondaryQuotaStatus = await secondaryQuota.getMonthlyStatus({ monthlyLimit: secondaryMonthlyLimit });
+    }
     const state = await repository.getProviderState(PROVIDER);
+    const secondaryState = await repository.getProviderState('opencricket');
     const at = currentNow();
     const lastSyncAt = toIso(state?.last_sync_at);
     const lastSyncMs = lastSyncAt ? new Date(lastSyncAt).getTime() : NaN;
@@ -147,17 +200,57 @@ export function createExternalMatchesService({
     else if (!Number.isFinite(lastSyncMs) || at.getTime() - lastSyncMs > staleAfterMs) status = 'stale';
     else status = 'ok';
 
+    let secondaryStatus = 'not_configured';
+    if (secondaryProvider?.isReady?.()) {
+      secondaryStatus = secondaryQuotaStatus?.exhausted
+        ? 'quota_exhausted'
+        : secondaryState?.last_sync_status === 'error'
+          ? 'unavailable'
+          : secondaryState?.last_sync_status === 'ok'
+            ? 'ok'
+            : 'pending';
+    }
+
+    const activeStatus = activeProviderName === 'opencricket' ? secondaryStatus : status;
+    const activeQuota =
+      activeProviderName === 'opencricket' ? secondaryQuotaStatus : quotaStatus;
+    const activeState =
+      activeProviderName === 'opencricket' ? secondaryState : state;
+    const activeLastSyncAt =
+      activeProviderName === 'opencricket'
+        ? toIso(activeState?.last_sync_at)
+        : lastSyncAt;
+
     return {
-      provider: PROVIDER,
-      name: PROVIDER_NAME,
+      provider: activeProviderName,
+      name: activeProviderName === 'opencricket' ? 'OpenCricket API' : PROVIDER_NAME,
+      active_provider: activeProviderName,
+      active_provider_name: activeProviderName === 'opencricket' ? 'OpenCricket API' : 'CricketData API',
+      providers: {
+        cricketdata: {
+          provider: 'cricketdata',
+          name: PROVIDER_NAME,
+          status,
+          quota: quotaStatus,
+          last_error_code: state?.last_error_code ?? null,
+        },
+        opencricket: {
+          provider: 'opencricket',
+          name: 'OpenCricket API',
+          status: secondaryStatus,
+          quota: secondaryQuotaStatus,
+          last_error_code: secondaryState?.last_error_code ?? null,
+          capabilities: secondaryProvider?.capabilities ?? null,
+        },
+      },
       enabled: provider.isEnabled?.() ?? false,
       configured: provider.isConfigured?.() ?? false,
       ready: readyReason === null,
-      status,
-      quota: quotaStatus,
-      last_sync_at: lastSyncAt,
-      last_sync_status: state?.last_sync_status ?? null,
-      last_error_code: state?.last_error_code ?? null,
+      status: activeStatus,
+      quota: activeQuota,
+      last_sync_at: activeLastSyncAt,
+      last_sync_status: activeState?.last_sync_status ?? null,
+      last_error_code: activeState?.last_error_code ?? null,
       poll_interval_ms: pollIntervalMs,
       max_scorecards_per_sync: maxScorecardsPerSync,
       stale_after_ms: staleAfterMs,
@@ -168,7 +261,11 @@ export function createExternalMatchesService({
     if (syncing) return { ok: false, skipped: true, reason: 'in_flight' };
 
     const readyReason = notReadyReason();
-    if (readyReason) {
+    const secondaryReady =
+      secondaryProvider &&
+      typeof secondaryProvider.isReady === 'function' &&
+      secondaryProvider.isReady();
+    if (readyReason && !secondaryReady) {
       return {
         ok: false,
         skipped: true,
@@ -179,13 +276,33 @@ export function createExternalMatchesService({
 
     syncing = true;
     try {
-      const listCall = await callWithQuota('currentMatches', () =>
-        provider.fetchCurrentMatches({ offset: 0 }),
+      let listCall = await callWithQuota(
+        'currentMatches',
+        () => provider.fetchCurrentMatches({ offset: 0 }),
+        'cricketdata',
       );
+      let listProvider = 'cricketdata';
+
+      if (
+        !listCall.ok &&
+        secondaryReady &&
+        secondaryQuota &&
+        shouldUseSecondary(listCall.code)
+      ) {
+        listProvider = 'opencricket';
+        listCall = await callWithQuota(
+          'currentMatches',
+          () => secondaryProvider.fetchCurrentMatches({ limit: 100 }),
+          'opencricket',
+        );
+      }
+
+      activeProviderName = listCall.ok ? listProvider : activeProviderName;
+
       if (!listCall.ok) {
         const stateStatus = listCall.code === 'QUOTA_EXHAUSTED' ? 'quota_exhausted' : 'error';
         await repository.setProviderState({
-          provider: PROVIDER,
+          provider: listProvider,
           lastSyncAt: currentNow(),
           lastSyncStatus: stateStatus,
           lastErrorCode: listCall.code,
@@ -202,7 +319,10 @@ export function createExternalMatchesService({
       const normalized = [];
       const seen = new Set();
       for (const raw of listCall.data ?? []) {
-        const match = normalizeProviderMatch(raw);
+        const match =
+          listProvider === 'opencricket'
+            ? normalizeOpenCricketMatch(raw)
+            : normalizeProviderMatch(raw);
         if (!match || seen.has(match.provider_match_id)) continue;
         seen.add(match.provider_match_id);
         normalized.push(match);
@@ -210,13 +330,14 @@ export function createExternalMatchesService({
 
       const existingRows = await repository.listMatches();
       const existingByProviderId = new Map(
-        existingRows.map((row) => [row.provider_match_id, row]),
+        existingRows.map((row) => [`${row.provider}:${row.provider_match_id}`, row]),
       );
 
       let changed = 0;
       const upserted = [];
       for (const match of normalized) {
-        const beforeRow = existingByProviderId.get(match.provider_match_id) ?? null;
+        const beforeRow =
+          existingByProviderId.get(`${match.provider}:${match.provider_match_id}`) ?? null;
         const row = await repository.upsertMatch(match);
         if (!row) continue;
         upserted.push(row);
@@ -235,8 +356,13 @@ export function createExternalMatchesService({
       let quotaExhausted = false;
 
       for (const row of liveRows.slice(0, Math.max(0, maxScorecardsPerSync))) {
-        const call = await callWithQuota('match_scorecard', () =>
-          provider.fetchScorecard(row.provider_match_id),
+        const call = await callWithQuota(
+          'match_scorecard',
+          () =>
+            listProvider === 'opencricket'
+              ? secondaryProvider.fetchScorecard(row.provider_match_id)
+              : provider.fetchScorecard(row.provider_match_id),
+          listProvider,
         );
         if (!call.ok) {
           if (call.code === 'QUOTA_EXHAUSTED') {
@@ -246,7 +372,10 @@ export function createExternalMatchesService({
           if (call.code === 'UNAUTHORIZED' || call.code === 'FEATURE_UNAVAILABLE') break;
           continue;
         }
-        const scorecard = normalizeScorecard(call.data);
+        const scorecard =
+          listProvider === 'opencricket'
+            ? normalizeOpenCricketScorecard(call.data)
+            : normalizeScorecard(call.data);
         const beforeSig = scorecardSignature(row.scorecard);
         const updatedRow = await repository.updateScorecard(row.id, {
           scorecard,
@@ -262,8 +391,25 @@ export function createExternalMatchesService({
       let commentaryDeliveries = 0;
       if (!quotaExhausted) {
         for (const row of liveRows.slice(0, Math.max(0, maxCommentaryPerSync))) {
-          const call = await callWithQuota('match_bbb', () =>
-            provider.fetchBallByBall(row.provider_match_id),
+          const canFetchCommentary =
+            listProvider === 'cricketdata' ||
+            secondaryProvider?.capabilities?.ballByBall === true;
+          if (!canFetchCommentary) {
+            await repository.updateCommentary(row.id, {
+              commentary: null,
+              available: false,
+              status: 'unavailable',
+              errorCode: 'FEATURE_UNAVAILABLE',
+            });
+            continue;
+          }
+          const call = await callWithQuota(
+            'match_bbb',
+            () =>
+              listProvider === 'opencricket'
+                ? secondaryProvider.fetchBallByBall(row.provider_match_id)
+                : provider.fetchBallByBall(row.provider_match_id),
+            listProvider,
           );
           if (!call.ok) {
             if (call.code === 'QUOTA_EXHAUSTED') {
@@ -285,7 +431,11 @@ export function createExternalMatchesService({
             continue;
           }
 
-          const commentary = normalizeBallByBall(call.data);
+          const commentaryRaw =
+            listProvider === 'opencricket'
+              ? normalizeOpenCricketDeliveries(call.data)
+              : normalizeBallByBall(call.data);
+          const commentary = mergeUniqueDeliveries(row.commentary, commentaryRaw);
           const available = commentary.length > 0;
           const beforeSig = commentarySignature(row.commentary);
           const updatedRow = await repository.updateCommentary(row.id, {
@@ -307,7 +457,7 @@ export function createExternalMatchesService({
       }
 
       await repository.setProviderState({
-        provider: PROVIDER,
+        provider: listProvider,
         lastSyncAt: currentNow(),
         lastSyncStatus: 'ok',
         lastErrorCode: quotaExhausted ? 'QUOTA_EXHAUSTED' : null,
@@ -327,7 +477,7 @@ export function createExternalMatchesService({
       logger.error('CricketData sync failed', { code });
       try {
         await repository.setProviderState({
-          provider: PROVIDER,
+          provider: activeProviderName,
           lastSyncAt: currentNow(),
           lastSyncStatus: 'error',
           lastErrorCode: code,

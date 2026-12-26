@@ -10,11 +10,12 @@ export class AuthError extends Error {
   }
 }
 
-const emailField = z
-  .string({
-    required_error: 'Email is required',
-    invalid_type_error: 'Email must be a string',
-  })
+const stringWithMessage = (field, requiredMessage, invalidMessage) =>
+  z.string({
+    error: (issue) => (issue.input === undefined ? requiredMessage : invalidMessage),
+  });
+
+const emailField = stringWithMessage('email', 'Email is required', 'Email must be a string')
   .trim()
   .toLowerCase()
   .min(1, 'Email is required')
@@ -22,31 +23,19 @@ const emailField = z
   .email('Enter a valid email address');
 
 export const signupSchema = z.object({
-  name: z
-    .string({
-      required_error: 'Name is required',
-      invalid_type_error: 'Name must be a string',
-    })
+  name: stringWithMessage('name', 'Name is required', 'Name must be a string')
     .trim()
     .min(2, 'Name must be at least 2 characters')
     .max(60, 'Name must be at most 60 characters'),
   email: emailField,
-  password: z
-    .string({
-      required_error: 'Password is required',
-      invalid_type_error: 'Password must be a string',
-    })
+  password: stringWithMessage('password', 'Password is required', 'Password must be a string')
     .min(8, 'Password must be at least 8 characters')
     .max(72, 'Password must be at most 72 characters'),
 });
 
 export const loginSchema = z.object({
   email: emailField,
-  password: z
-    .string({
-      required_error: 'Password is required',
-      invalid_type_error: 'Password must be a string',
-    })
+  password: stringWithMessage('password', 'Password is required', 'Password must be a string')
     .min(1, 'Password is required')
     .max(72, 'Password must be at most 72 characters'),
 });

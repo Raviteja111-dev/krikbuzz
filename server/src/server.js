@@ -32,8 +32,12 @@ async function main() {
     askService: runtime.askService,
     inningsSummaryService: runtime.inningsSummaryService,
     externalMatchesService: runtime.externalMatchesService,
+    dbPool: runtime.pool,
   });
   const server = http.createServer(app);
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 60_000;
   const ws = attachWebSocketServer(server, {
     logger,
     hub,
@@ -50,7 +54,7 @@ async function main() {
     process.exit(1);
   });
 
-  server.listen(config.PORT, async () => {
+  server.listen(config.PORT, '0.0.0.0', async () => {
     logger.info('Krikbuzz Live server listening', {
       port: config.PORT,
       nodeEnv: config.NODE_ENV,
@@ -68,7 +72,7 @@ async function main() {
   });
 
   let shuttingDown = false;
-  const shutdown = async (signal) => {
+  const shutdown = async (signal, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info('Shutting down', { signal });
@@ -92,7 +96,7 @@ async function main() {
       await runtime.close().catch((error) => {
         logger.warn('Database pool shutdown error', { error });
       });
-      process.exit(0);
+      process.exit(exitCode);
     } catch (error) {
       logger.error('Shutdown error', { error });
       process.exit(1);
@@ -101,6 +105,19 @@ async function main() {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    logger.error('Unhandled promise rejection', {
+      message: reason instanceof Error ? reason.message : String(reason),
+    });
+    void shutdown('unhandledRejection', 1);
+  });
+  process.on('uncaughtException', (error) => {
+    logger.error('Uncaught exception', { error });
+    void shutdown('uncaughtException', 1);
+  });
 }
 
-main();
+main().catch((error) => {
+  console.error(error?.message || 'Fatal startup error');
+  process.exit(1);
+});

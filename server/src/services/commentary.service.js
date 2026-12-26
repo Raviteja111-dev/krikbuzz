@@ -1,4 +1,7 @@
-import { validateOverCommentary } from '../ai/geminiCommentary.service.js';
+import {
+  CommentaryGenerationError,
+  validateOverCommentaryDetailed,
+} from '../ai/geminiCommentary.service.js';
 import { logger as defaultLogger } from '../utils/logger.js';
 
 export function createCommentaryService({
@@ -45,17 +48,71 @@ export function createCommentaryService({
       return { skipped: true, replaced: 0, reason: 'already-processed' };
     }
 
-    let mapping = null;
+    let squad = null;
+    let squadContextAvailable = false;
+    try {
+      const squadResult = await pool.query(
+        'select team1_squad, team2_squad from matches where id = $1',
+        [matchId],
+      );
+      const matchRow = squadResult.rows[0];
+      if (matchRow) {
+        squad = {
+          team1_squad: matchRow.team1_squad,
+          team2_squad: matchRow.team2_squad,
+        };
+        const hasSquadData =
+          (Array.isArray(matchRow.team1_squad) && matchRow.team1_squad.length > 0) ||
+          (Array.isArray(matchRow.team2_squad) && matchRow.team2_squad.length > 0) ||
+          (typeof matchRow.team1_squad === 'string' && matchRow.team1_squad.trim() !== '') ||
+          (typeof matchRow.team2_squad === 'string' && matchRow.team2_squad.trim() !== '');
+        squadContextAvailable = hasSquadData;
+        if (!hasSquadData) {
+          logger.warn('Match squad context unavailable for commentary validation', { matchId });
+        }
+      } else {
+        logger.warn('Match squad context unavailable for commentary validation', { matchId });
+      }
+    } catch (error) {
+      logger.warn('Match squad lookup failed; validating against delivery participants only', {
+        matchId,
+        message: error?.message,
+      });
+    }
+
+    let detailed = null;
     let lastError = null;
     const attempts = Math.max(1, Number.isInteger(maxAttempts) ? maxAttempts : 1);
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
-        const raw = await geminiService.generateOverCommentary(deliveries, {
-          matchId,
-          innings,
-          over: overNumber,
-        });
-        mapping = validateOverCommentary(deliveries, raw);
+        if (typeof geminiService.generateOverCommentaryDetailed === 'function') {
+          const candidate = await geminiService.generateOverCommentaryDetailed(deliveries, {
+            matchId,
+            innings,
+            over: overNumber,
+            squad,
+          });
+          if (!candidate || candidate.structureValid !== true) {
+            throw new CommentaryGenerationError(
+              candidate?.structureError || 'Commentary response was malformed',
+            );
+          }
+          detailed = candidate;
+        } else {
+          const raw = await geminiService.generateOverCommentary(deliveries, {
+            matchId,
+            innings,
+            over: overNumber,
+            squad,
+          });
+          const candidate = validateOverCommentaryDetailed(deliveries, raw, { squad });
+          if (!candidate.structureValid) {
+            throw new CommentaryGenerationError(
+              candidate.structureError || 'Commentary response was malformed',
+            );
+          }
+          detailed = candidate;
+        }
         break;
       } catch (error) {
         lastError = error;
@@ -69,12 +126,21 @@ export function createCommentaryService({
         });
       }
     }
-    if (!mapping) {
-      return { skipped: false, fallback: true, replaced: 0, error: lastError?.message };
+    if (!detailed) {
+      return {
+        skipped: false,
+        fallback: true,
+        replaced: 0,
+        error: lastError?.message,
+        valid: {},
+        rejected: {},
+        missing: deliveries.map((delivery) => Number(delivery.seq)),
+        squadContextAvailable,
+      };
     }
 
     const updates = [];
-    for (const [seqKey, text] of Object.entries(mapping)) {
+    for (const [seqKey, text] of Object.entries(detailed.valid ?? {})) {
       const seq = Number(seqKey);
       const updateResult = await pool.query(
         `update balls
@@ -100,7 +166,20 @@ export function createCommentaryService({
       }
     }
 
-    return { skipped: false, fallback: false, replaced: updates.length, updates };
+    const rejectedEntries = Object.values(detailed.rejected ?? {});
+    const allRejected = updates.length === 0 && rejectedEntries.length > 0;
+    return {
+      skipped: false,
+      fallback: allRejected,
+      partial: !allRejected && rejectedEntries.length > 0,
+      replaced: updates.length,
+      updates,
+      valid: detailed.valid ?? {},
+      rejected: detailed.rejected ?? {},
+      missing: detailed.missing ?? [],
+      squadContextAvailable: detailed.squadContextAvailable ?? squadContextAvailable,
+      ...(allRejected ? { error: rejectedEntries[0]?.message } : {}),
+    };
   }
 
   return { processCompletedOver };

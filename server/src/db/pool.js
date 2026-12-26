@@ -68,6 +68,14 @@ export function describeDatabaseTarget(databaseUrl) {
   }
 }
 
-export function createPool(config, { PoolImpl = Pool } = {}) {
-  return new PoolImpl(buildPoolConfig(config));
+export function createPool(config, { PoolImpl = Pool, onError } = {}) {
+  const pool = new PoolImpl(buildPoolConfig(config));
+  if (typeof onError === 'function' && typeof pool.on === 'function') {
+    const existingErrorHandlers =
+      typeof pool.listenerCount === 'function' ? pool.listenerCount('error') : 0;
+    if (existingErrorHandlers === 0) {
+      pool.on('error', onError);
+    }
+  }
+  return pool;
 }

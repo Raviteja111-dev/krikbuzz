@@ -22,16 +22,89 @@ import { createGeminiInningsSummaryService } from './ai/geminiInningsSummary.ser
 import { createSimulatorManager } from './services/simulatorManager.js';
 import { createRedisEventBridge } from './websocket/redisBridge.js';
 import { createCricketDataProvider } from './services/cricketDataProvider.js';
+import { createOpenCricketProvider } from './providers/openCricketProvider.js';
 import { createCricketApiQuota } from './services/cricketApiQuota.js';
 import { createExternalMatchesRepository } from './repositories/externalMatches.repository.js';
 import { createExternalMatchesService } from './services/externalMatches.service.js';
 import { createExternalSyncPoller } from './services/externalSyncPoller.js';
 import { logger as defaultLogger } from './utils/logger.js';
 
+export function createRuntimeHooks({
+  predictionService,
+  commentaryService,
+  inningsSummaryService,
+  logger = defaultLogger,
+}) {
+  const commentaryHandled = new WeakSet();
+
+  const runCommentary = async (context) => {
+    if (context && typeof context === 'object') {
+      if (commentaryHandled.has(context)) return;
+      commentaryHandled.add(context);
+    }
+    try {
+      await commentaryService.processCompletedOver({
+        matchId: context.matchId,
+        gameNo: context.ballRow?.game_no,
+        innings: context.ballRow?.innings,
+        overNumber: context.ballRow?.over_number,
+      });
+    } catch (error) {
+      logger.warn('AI commentary job failed; templates retained', {
+        matchId: context.matchId,
+        message: error?.message,
+      });
+    }
+  };
+
+  const runInningsSummary = async (context) => {
+    try {
+      await inningsSummaryService.processInningsEnd({
+        matchId: context.matchId,
+        gameNo: context.ballRow?.game_no,
+        innings: context.ballRow?.innings,
+      });
+    } catch (error) {
+      logger.warn('Innings summary job failed', {
+        matchId: context.matchId,
+        message: error?.message,
+      });
+    }
+  };
+
+  return {
+    onInningsEnd: (context) => {
+      const jobs = [runInningsSummary(context)];
+      if (!context.overCompleted) jobs.push(runCommentary(context));
+      return Promise.all(jobs);
+    },
+    onOverComplete: async (context) => {
+      if (context.settledPredictions > 0) {
+        try {
+          await predictionService.broadcastLeaderboard(context.matchId);
+        } catch (error) {
+          logger.warn('Leaderboard broadcast failed', {
+            matchId: context.matchId,
+            message: error?.message,
+          });
+        }
+      }
+      await runCommentary(context);
+    },
+  };
+}
+
 export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
   assertRuntimeConfig(config);
 
-  const pool = createPool(config);
+  const pool = createPool(config, {
+    onError: (error) => {
+      logger.error('PostgreSQL pool error', {
+        message: error?.message,
+        code: error?.code,
+      });
+    },
+  });
   const adminClient = createSupabaseAdminClient(config);
   const authClient = createSupabaseAuthClient(config);
   const profilesRepo = createProfilesRepository(pool);
@@ -60,11 +133,15 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
 
   const externalMatchesRepository = createExternalMatchesRepository(pool);
   const cricketApiQuota = createCricketApiQuota({ pool });
+  const openCricketQuota = createCricketApiQuota({ pool, provider: 'opencricket' });
   const cricketDataProvider = createCricketDataProvider({ config, logger });
+  const openCricketProvider = createOpenCricketProvider({ config, logger });
   const externalMatchesService = createExternalMatchesService({
     provider: cricketDataProvider,
+    secondaryProvider: openCricketProvider,
     repository: externalMatchesRepository,
     quota: cricketApiQuota,
+    secondaryQuota: openCricketQuota,
     publish,
     logger,
     dailyLimit,
@@ -87,6 +164,7 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     apiKey: config.GROQ_API_KEY,
     model: config.GROQ_MODERATION_MODEL,
     enabled: config.AI_MODERATION_ENABLED !== false,
+    logger,
   });
 
   const chatService = createChatService({
@@ -99,6 +177,7 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     apiKey: config.GEMINI_API_KEY,
     model: config.GEMINI_COMMENTARY_MODEL,
     enabled: config.AI_COMMENTARY_ENABLED !== false,
+    logger,
   });
 
   const commentaryService = createCommentaryService({
@@ -113,6 +192,7 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     apiKey: config.GEMINI_API_KEY,
     model: config.GEMINI_ASK_MODEL,
     enabled: config.AI_COMMENTARY_ENABLED !== false,
+    logger,
   });
 
   const askService = createAskService({
@@ -125,6 +205,7 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     apiKey: config.GEMINI_API_KEY,
     model: config.GEMINI_COMMENTARY_MODEL,
     enabled: config.AI_COMMENTARY_ENABLED !== false,
+    logger,
   });
 
   const inningsSummaryService = createInningsSummaryService({
@@ -134,47 +215,12 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     logger,
   });
 
-  const hooks = {
-    onInningsEnd: async (context) => {
-      try {
-        await inningsSummaryService.processInningsEnd({
-          matchId: context.matchId,
-          gameNo: context.ballRow?.game_no,
-          innings: context.ballRow?.innings,
-        });
-      } catch (error) {
-        logger.warn('Innings summary job failed', {
-          matchId: context.matchId,
-          message: error?.message,
-        });
-      }
-    },
-    onOverComplete: async (context) => {
-      if (context.settledPredictions > 0) {
-        try {
-          await predictionService.broadcastLeaderboard(context.matchId);
-        } catch (error) {
-          logger.warn('Leaderboard broadcast failed', {
-            matchId: context.matchId,
-            message: error?.message,
-          });
-        }
-      }
-      try {
-        await commentaryService.processCompletedOver({
-          matchId: context.matchId,
-          gameNo: context.ballRow?.game_no,
-          innings: context.ballRow?.innings,
-          overNumber: context.ballRow?.over_number,
-        });
-      } catch (error) {
-        logger.warn('AI commentary job failed; templates retained', {
-          matchId: context.matchId,
-          message: error?.message,
-        });
-      }
-    },
-  };
+  const hooks = createRuntimeHooks({
+    predictionService,
+    commentaryService,
+    inningsSummaryService,
+    logger,
+  });
 
   const deliveryService = createDeliveryService({
     pool,

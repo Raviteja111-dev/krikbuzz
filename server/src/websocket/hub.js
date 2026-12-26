@@ -1,8 +1,13 @@
+const DEFAULT_MAX_BUFFERED_EVENTS = 1000;
+
 export class MatchHub {
-  constructor() {
+  constructor({ maxBufferSize, maxBufferedEvents } = {}) {
     this.matches = new Map();
     this.remoteCounts = new Map();
     this.onCountChange = null;
+    const configured = Number(maxBufferSize ?? maxBufferedEvents ?? DEFAULT_MAX_BUFFERED_EVENTS);
+    this.maxBufferedEvents =
+      Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_MAX_BUFFERED_EVENTS;
   }
 
   setCountListener(listener) {
@@ -66,6 +71,12 @@ export class MatchHub {
     }
   }
 
+  totalClients() {
+    let total = 0;
+    for (const clients of this.matches.values()) total += clients.size;
+    return total;
+  }
+
   broadcast(matchId, payload) {
     const clients = this.matches.get(matchId);
     if (!clients || clients.size === 0) return 0;
@@ -77,6 +88,9 @@ export class MatchHub {
       if (client.ws.readyState !== 1) continue;
       if (client.replaying) {
         if (!Array.isArray(client.buffer)) client.buffer = [];
+        if (client.buffer.length >= this.maxBufferedEvents) {
+          client.buffer.splice(0, client.buffer.length - this.maxBufferedEvents + 1);
+        }
         client.buffer.push(payload);
         sent += 1;
         continue;

@@ -36,7 +36,9 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
   let response;
 
   try {
-    response = await fetch(path, {
+    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+
+response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       signal,
       headers: {

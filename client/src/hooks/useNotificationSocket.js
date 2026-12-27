@@ -2,11 +2,14 @@ import { useEffect, useRef } from 'react';
 
 export function buildNotificationSocketUrl(token) {
   if (!token || typeof window === 'undefined') return null;
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = window.location.host || 'localhost';
-  return `${protocol}//${host}/ws/notifications?token=${encodeURIComponent(token)}`;
-}
 
+  const base = import.meta.env.VITE_API_BASE_URL;
+  const backend = base ? new URL(base) : window.location;
+
+  const protocol = backend.protocol === 'https:' ? 'wss:' : 'ws:';
+
+  return `${protocol}//${backend.host}/ws/notifications?token=${encodeURIComponent(token)}`;
+}
 export function useNotificationSocket({
   token,
   onNotification,

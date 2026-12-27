@@ -1,9 +1,5 @@
-import {
-  buildScorecard,
-  deriveBattingState,
-  round2,
-  selectBowler,
-} from '../services/scoring/rules.js';
+import { deriveBattingState, round2, selectBowler } from '../services/scoring/rules.js';
+import { buildDetailedScorecard } from '../services/scoring/detailedScorecard.js';
 import { toBallRow } from '../services/scoring/commitDelivery.js';
 
 function toIso(value) {
@@ -89,13 +85,29 @@ export function createMatchesRepository(pool) {
       balls = ballsResult.rows;
     }
 
-    const scorecard = buildScorecard({ innings, balls });
-    const recentBalls = balls.slice(-RECENT_BALLS_LIMIT).map(toBallRow);
-
     const battingTeam = innings?.batting_team ?? match.team1;
     const bowlingTeam = innings?.bowling_team ?? match.team2;
     const battingSquad = battingTeam === match.team1 ? match.team1_squad : match.team2_squad;
     const bowlingSquad = bowlingTeam === match.team1 ? match.team1_squad : match.team2_squad;
+
+    let firstInningsRuns = null;
+    if (innings && innings.innings_number === 2) {
+      const firstResult = await pool.query(
+        'select runs from innings where match_id = $1 and game_no = $2 and innings_number = 1',
+        [match.id, gameNo],
+      );
+      firstInningsRuns = firstResult.rows[0]?.runs ?? null;
+    }
+    const target = firstInningsRuns !== null ? firstInningsRuns + 1 : null;
+    const scorecard = buildDetailedScorecard({
+      innings,
+      balls,
+      matchType: match.match_type ?? 'T20',
+      inningsNumber: innings?.innings_number ?? 1,
+      target,
+      battingSquad,
+    });
+    const recentBalls = balls.slice(-RECENT_BALLS_LIMIT).map(toBallRow);
 
     const battingState = deriveBattingState({ squad: battingSquad, balls });
     const currentBowler = innings
@@ -114,15 +126,11 @@ export function createMatchesRepository(pool) {
 
     let chase = null;
     if (innings && innings.innings_number === 2) {
-      const firstResult = await pool.query(
-        'select runs from innings where match_id = $1 and game_no = $2 and innings_number = 1',
-        [match.id, gameNo],
-      );
-      const target = (firstResult.rows[0]?.runs ?? 0) + 1;
-      const runsNeeded = Math.max(0, target - (innings.runs ?? 0));
-      const ballsLeft = Math.max(0, 120 - (innings.legal_balls ?? 0));
+      const resolvedTarget = target ?? 1;
+      const runsNeeded = Math.max(0, resolvedTarget - (innings.runs ?? 0));
+      const ballsLeft = scorecard.balls_remaining;
       chase = {
-        target,
+        target: resolvedTarget,
         runs_needed: runsNeeded,
         balls_left: ballsLeft,
         required_run_rate: ballsLeft > 0 ? round2((runsNeeded * 6) / ballsLeft) : 0,
@@ -139,6 +147,7 @@ export function createMatchesRepository(pool) {
       current_innings: innings?.innings_number ?? 1,
       status: match.current_status,
       simulated: true,
+      match_type: 'T20',
       batting_team: battingTeam,
       bowling_team: bowlingTeam,
       striker: battingState.striker ?? null,

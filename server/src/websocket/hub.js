@@ -3,6 +3,7 @@ const DEFAULT_MAX_BUFFERED_EVENTS = 1000;
 export class MatchHub {
   constructor({ maxBufferSize, maxBufferedEvents } = {}) {
     this.matches = new Map();
+    this.users = new Map();
     this.remoteCounts = new Map();
     this.onCountChange = null;
     const configured = Number(maxBufferSize ?? maxBufferedEvents ?? DEFAULT_MAX_BUFFERED_EVENTS);
@@ -32,6 +33,42 @@ export class MatchHub {
     if (clients.size === 0) this.matches.delete(matchId);
     this.onCountChange?.(matchId, clients.size);
     return clients.size;
+  }
+
+  addUser(userId, client) {
+    if (!userId) return 0;
+    let clients = this.users.get(String(userId));
+    if (!clients) {
+      clients = new Set();
+      this.users.set(String(userId), clients);
+    }
+    clients.add(client);
+    return clients.size;
+  }
+
+  removeUser(userId, client) {
+    const clients = this.users.get(String(userId));
+    if (!clients) return 0;
+    clients.delete(client);
+    if (clients.size === 0) this.users.delete(String(userId));
+    return clients.size;
+  }
+
+  userCount(userId) {
+    return this.users.get(String(userId))?.size ?? 0;
+  }
+
+  broadcastUser(userId, payload) {
+    const clients = this.users.get(String(userId));
+    if (!clients || clients.size === 0) return 0;
+    const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    let sent = 0;
+    for (const client of clients) {
+      if (client.ws.readyState !== 1) continue;
+      client.ws.send(data);
+      sent += 1;
+    }
+    return sent;
   }
 
   localCount(matchId) {
@@ -69,11 +106,15 @@ export class MatchHub {
     for (const clients of this.matches.values()) {
       for (const client of clients) yield client;
     }
+    for (const clients of this.users.values()) {
+      for (const client of clients) yield client;
+    }
   }
 
   totalClients() {
     let total = 0;
     for (const clients of this.matches.values()) total += clients.size;
+    for (const clients of this.users.values()) total += clients.size;
     return total;
   }
 

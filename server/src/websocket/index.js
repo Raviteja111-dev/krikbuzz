@@ -14,6 +14,23 @@ const STATUS_TEXT = {
   503: 'Service Unavailable',
 };
 
+export function parseNotificationSocketQuery(requestUrl = '') {
+  let url;
+  try {
+    url = new URL(requestUrl, 'http://localhost');
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid request URL' };
+  }
+  if (url.pathname !== '/ws/notifications') {
+    return { ok: false, status: 404, error: 'Not found' };
+  }
+  const token = url.searchParams.get('token');
+  if (!token || token.trim() === '' || token.length > 4096) {
+    return { ok: false, status: 400, error: 'token query parameter is required' };
+  }
+  return { ok: true, notification: true, token: token.trim() };
+}
+
 export function parseSocketQuery(requestUrl = '') {
   let url;
   try {
@@ -104,6 +121,7 @@ export function attachWebSocketServer(
     hub = new MatchHub(),
     matchesRepository = null,
     externalMatchesRepository = null,
+    authService = null,
     replayBatchSize = REPLAY_BATCH_SIZE,
     maxConnections = DEFAULT_MAX_CONNECTIONS,
   } = {},
@@ -121,6 +139,59 @@ export function attachWebSocketServer(
       : DEFAULT_MAX_CONNECTIONS;
 
   const onUpgrade = (req, socket, head) => {
+    const proceed = (parsed) => {
+      if (socket.destroyed) return;
+      try {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit('connection', ws, req, parsed);
+        });
+      } catch (error) {
+        logger.error('WebSocket upgrade failed', { error });
+        socket.destroy();
+      }
+    };
+
+    let requestPath = '';
+    try {
+      requestPath = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      requestPath = '';
+    }
+
+    if (requestPath === '/ws/notifications') {
+      const notificationQuery = parseNotificationSocketQuery(req.url);
+      if (!notificationQuery.ok) {
+        rejectUpgrade(socket, notificationQuery.status, notificationQuery.error);
+        return;
+      }
+      if (hub.totalClients() >= connectionLimit) {
+        rejectUpgrade(socket, 503, 'Too many WebSocket connections');
+        return;
+      }
+      if (!authService || typeof authService.getUserFromToken !== 'function') {
+        rejectUpgrade(socket, 503, 'Authentication service unavailable');
+        return;
+      }
+      Promise.resolve()
+        .then(() => authService.getUserFromToken(notificationQuery.token))
+        .then((user) => {
+          if (!user?.id) {
+            rejectUpgrade(socket, 401, 'Invalid or expired token.');
+            return;
+          }
+          proceed({ ok: true, notification: true, userId: user.id });
+        })
+        .catch((error) => {
+          const status = Number.isInteger(error?.status) ? error.status : 401;
+          if (status >= 500) {
+            rejectUpgrade(socket, 503, 'Authentication service unavailable');
+          } else {
+            rejectUpgrade(socket, 401, 'Invalid or expired token.');
+          }
+        });
+      return;
+    }
+
     const parsed = parseSocketQuery(req.url);
 
     if (!parsed.ok) {
@@ -132,18 +203,6 @@ export function attachWebSocketServer(
       rejectUpgrade(socket, 503, 'Too many WebSocket connections');
       return;
     }
-
-    const proceed = () => {
-      if (socket.destroyed) return;
-      try {
-        wss.handleUpgrade(req, socket, head, (ws) => {
-          wss.emit('connection', ws, req, parsed);
-        });
-      } catch (error) {
-        logger.error('WebSocket upgrade failed', { error });
-        socket.destroy();
-      }
-    };
 
     const canResolveSimulated =
       matchesRepository && typeof matchesRepository.findMatch === 'function';
@@ -166,7 +225,7 @@ export function attachWebSocketServer(
             rejectUpgrade(socket, 404, 'Match not found');
             return;
           }
-          proceed();
+          proceed(parsed);
         })
         .catch((error) => {
           logger.error('WebSocket match validation failed', { error });
@@ -175,7 +234,7 @@ export function attachWebSocketServer(
       return;
     }
 
-    proceed();
+    proceed(parsed);
   };
 
   httpServer.on('upgrade', onUpgrade);
@@ -255,23 +314,29 @@ export function attachWebSocketServer(
 
     const client = {
       ws,
-      matchId: info.matchId,
-      since: info.since,
+      matchId: info.notification ? null : info.matchId,
+      userId: info.notification ? info.userId : null,
+      since: info.notification ? 0 : info.since,
       isAlive: true,
       connectedAt: Date.now(),
-      replaying: Boolean(matchesRepository),
+      replaying: info.notification ? false : Boolean(matchesRepository),
       buffer: [],
-      lastSentSeq: info.since,
+      lastSentSeq: info.notification ? 0 : info.since,
     };
 
-    const connections = hub.add(info.matchId, client);
-    logger.info('WebSocket connected', {
-      matchId: info.matchId,
-      since: info.since,
-      connections,
-    });
-
-    if (client.replaying) void runReplay(client);
+    if (info.notification) {
+      const connections = hub.addUser(info.userId, client);
+      logger.info('Notification WebSocket connected', { userId: info.userId, connections });
+      safeSend(ws, { type: 'notification_ready' });
+    } else {
+      const connections = hub.add(info.matchId, client);
+      logger.info('WebSocket connected', {
+        matchId: info.matchId,
+        since: info.since,
+        connections,
+      });
+      if (client.replaying) void runReplay(client);
+    }
 
     ws.on('pong', () => {
       client.isAlive = true;
@@ -297,12 +362,24 @@ export function attachWebSocketServer(
     });
 
     ws.on('close', () => {
+      if (info.notification) {
+        const remaining = hub.removeUser(info.userId, client);
+        logger.info('Notification WebSocket disconnected', {
+          userId: info.userId,
+          remaining,
+        });
+        return;
+      }
       const remaining = hub.remove(info.matchId, client);
       logger.info('WebSocket disconnected', { matchId: info.matchId, remaining });
     });
 
     ws.on('error', (error) => {
-      logger.warn('WebSocket error', { matchId: info.matchId, message: error.message });
+      logger.warn('WebSocket error', {
+        matchId: info.matchId ?? null,
+        userId: info.userId ?? null,
+        message: error.message,
+      });
     });
   });
 

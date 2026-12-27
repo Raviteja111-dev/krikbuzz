@@ -1,7 +1,13 @@
+import { Link } from 'react-router-dom';
 import { CircleDot, RefreshCw } from 'lucide-react';
 import { useExternalMatchDetail } from '../../hooks/useExternalMatchDetail.js';
 import { formatMatchStatus } from '../../utils/format.js';
 import { formatExternalDateTime } from '../../utils/externalFormat.js';
+import MatchAnalyticsPanel from '../match/MatchAnalyticsPanel.jsx';
+import MatchShareButton from '../match/MatchShareButton.jsx';
+import FollowMatchButton from '../match/FollowMatchButton.jsx';
+import ScorecardExtras from '../match/ScorecardExtras.jsx';
+import CricketIntelligencePanel from '../intelligence/CricketIntelligencePanel.jsx';
 import {
   CricketDataSourceBadge,
   ExternalSourceBadge,
@@ -75,7 +81,19 @@ function ScorecardInnings({ innings }) {
           ]}
           renderRow={(batter) => (
             <>
-              <td className="px-3 py-2 font-medium text-slate-900">{batter.name}</td>
+              <td className="px-3 py-2 font-medium text-slate-900">
+                <Link
+                  to={`/players/${encodeURIComponent(batter.name)}`}
+                  className="hover:text-india-blue hover:underline"
+                >
+                  {batter.name}
+                </Link>
+                {batter.dismissal ? (
+                  <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                    {batter.dismissal}
+                  </span>
+                ) : null}
+              </td>
               <td className="px-3 py-2 text-right font-semibold text-slate-900">{batter.runs}</td>
               <td className="px-3 py-2 text-right">{batter.balls}</td>
               <td className="px-3 py-2 text-right">{batter.fours}</td>
@@ -99,7 +117,23 @@ function ScorecardInnings({ innings }) {
           ]}
           renderRow={(bowler) => (
             <>
-              <td className="px-3 py-2 font-medium text-slate-900">{bowler.name}</td>
+              <td className="px-3 py-2 font-medium text-slate-900">
+                <Link
+                  to={`/players/${encodeURIComponent(bowler.name)}`}
+                  className="hover:text-india-blue hover:underline"
+                >
+                  {bowler.name}
+                </Link>
+                {bowler.maidens > 0 || bowler.wides > 0 || bowler.no_balls > 0 ? (
+                  <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                    {bowler.maidens > 0 ? `${bowler.maidens} maidens` : ''}
+                    {bowler.maidens > 0 && (bowler.wides > 0 || bowler.no_balls > 0) ? ' - ' : ''}
+                    {bowler.wides > 0 ? `${bowler.wides} wd` : ''}
+                    {bowler.wides > 0 && bowler.no_balls > 0 ? ' ' : ''}
+                    {bowler.no_balls > 0 ? `${bowler.no_balls} nb` : ''}
+                  </span>
+                ) : null}
+              </td>
               <td className="px-3 py-2 text-right font-mono">{bowler.overs}</td>
               <td className="px-3 py-2 text-right">{bowler.runs}</td>
               <td className="px-3 py-2 text-right font-semibold text-slate-900">{bowler.wickets}</td>
@@ -108,6 +142,7 @@ function ScorecardInnings({ innings }) {
           )}
         />
       </div>
+      <ScorecardExtras scorecard={innings} />
     </section>
   );
 }
@@ -276,6 +311,17 @@ export default function ExternalMatchDetail({ matchId }) {
                 ) : (
                   <p className="mt-4 text-sm text-slate-300">Score not published yet.</p>
                 )}
+
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                  <FollowMatchButton source="external" matchId={match.id} />
+                  <MatchShareButton source="external" matchId={match.id} />
+                  <Link
+                    to="/intelligence"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
+                  >
+                    Ask Cricket AI
+                  </Link>
+                </div>
               </div>
             </div>
 
@@ -310,6 +356,12 @@ export default function ExternalMatchDetail({ matchId }) {
               </div>
             </div>
           </article>
+          <MatchAnalyticsPanel
+            source="external"
+            matchId={match.id}
+            refreshKey={match.last_provider_sync_at ?? null}
+          />
+          <CricketIntelligencePanel matchId={match.id} compact />
         </>
       ) : null}
     </section>

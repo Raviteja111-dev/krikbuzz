@@ -27,6 +27,13 @@ import { createCricketApiQuota } from './services/cricketApiQuota.js';
 import { createExternalMatchesRepository } from './repositories/externalMatches.repository.js';
 import { createExternalMatchesService } from './services/externalMatches.service.js';
 import { createExternalSyncPoller } from './services/externalSyncPoller.js';
+import { createAnalyticsService } from './services/analytics.service.js';
+import { createNotificationsRepository } from './repositories/notifications.repository.js';
+import { createNotificationsService } from './services/notifications.service.js';
+import { createPlayersService } from './services/players.service.js';
+import { createTournamentsService } from './services/tournaments.service.js';
+import { createIntelligenceService } from './services/intelligence.service.js';
+import { createGeminiIntelligenceService } from './ai/geminiIntelligence.service.js';
 import { logger as defaultLogger } from './utils/logger.js';
 
 export function createRuntimeHooks({
@@ -120,12 +127,23 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     ? createRedisEventBridge({ url: config.REDIS_URL, hub, logger })
     : null;
 
-  const publish = (matchId, payload) => {
-    if (redisBridge) {
-      redisBridge.publish(matchId, payload);
-      return;
+  let notificationsService = null;
+
+  const publish = (matchId, payload, meta = null) => {
+    const delivered = redisBridge
+      ? redisBridge.publish(matchId, payload)
+      : hub?.broadcast(matchId, payload);
+    if (notificationsService) {
+      Promise.resolve()
+        .then(() => notificationsService.handlePublishedEvent(matchId, payload, meta))
+        .catch((error) => {
+          logger.warn('Notification publish hook failed', {
+            matchId,
+            message: error?.message,
+          });
+        });
     }
-    hub?.broadcast(matchId, payload);
+    return delivered;
   };
 
   const pollIntervalMs = Number(config.CRICKET_API_POLL_INTERVAL_MS) || 3_600_000;
@@ -151,6 +169,52 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     service: externalMatchesService,
     intervalMs: pollIntervalMs,
     enabled: config.CRICKET_API_ENABLED === true,
+    logger,
+  });
+
+  const analyticsService = createAnalyticsService({
+    pool,
+    externalMatchesRepository,
+    logger,
+  });
+
+  const notificationsRepository = createNotificationsRepository(pool);
+  notificationsService = createNotificationsService({
+    pool,
+    repository: notificationsRepository,
+    matchesRepository: matchesRepo,
+    externalMatchesRepository,
+    hub,
+    publishUser: (userId, payload) =>
+      redisBridge
+        ? redisBridge.publishUser(userId, payload)
+        : hub?.broadcastUser?.(userId, payload) ?? 0,
+    logger,
+  });
+
+  const playersService = createPlayersService({ pool, logger });
+  const tournamentsService = createTournamentsService({
+    pool,
+    externalMatchesRepository,
+    matchesRepository: matchesRepo,
+    logger,
+  });
+
+  const geminiIntelligenceService = createGeminiIntelligenceService({
+    apiKey: config.GEMINI_API_KEY,
+    model: config.GEMINI_ASK_MODEL,
+    enabled: config.AI_COMMENTARY_ENABLED !== false,
+    logger,
+  });
+
+  const intelligenceService = createIntelligenceService({
+    pool,
+    matchesRepository: matchesRepo,
+    externalMatchesRepository,
+    playersService,
+    tournamentsService,
+    externalMatchesService,
+    aiService: geminiIntelligenceService,
     logger,
   });
 
@@ -261,6 +325,12 @@ export function createRuntime({ config, logger = defaultLogger, hub } = {}) {
     inningsSummaryService,
     externalMatchesRepository,
     externalMatchesService,
+    analyticsService,
+    notificationsRepository,
+    notificationsService,
+    playersService,
+    tournamentsService,
+    intelligenceService,
     cricketDataProvider,
     cricketApiQuota,
     externalSyncPoller,

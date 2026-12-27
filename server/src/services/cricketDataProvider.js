@@ -163,6 +163,13 @@ export function normalizeProviderMatch(raw) {
     score: normalizeScore(raw.score),
     fantasy_enabled: Boolean(raw.fantasyEnabled),
     series_id: clampText(raw.series_id ?? raw.seriesId, 120) || null,
+    series_name:
+      clampText(
+        typeof raw.series === 'string'
+          ? raw.series
+          : raw.series?.name ?? raw.series?.title ?? raw.seriesName ?? raw.series_name,
+        160,
+      ) || null,
     match_started: Boolean(raw.matchStarted),
     match_ended: Boolean(raw.matchEnded),
   };
@@ -243,6 +250,141 @@ function normalizeBowling(raw) {
     .slice(0, 16);
 }
 
+function pickNumber(entry, keys) {
+  if (!entry || typeof entry !== 'object') return undefined;
+  for (const key of keys) {
+    if (entry[key] !== undefined && entry[key] !== null && entry[key] !== '') {
+      const value = Number(entry[key]);
+      if (Number.isFinite(value)) return value;
+    }
+  }
+  return undefined;
+}
+
+function normalizeExtras(raw) {
+  if (!raw) return null;
+  if (Array.isArray(raw)) {
+    // Some providers send a list of extra entries; only aggregate when values exist.
+    if (raw.length === 0) return null;
+    const totals = { wides: 0, no_balls: 0, byes: 0, leg_byes: 0, penalties: 0 };
+    let found = false;
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const type = clampText(item.type ?? item.extra_type ?? item.name, 40).toLowerCase();
+      const runs = pickNumber(item, ['runs', 'r', 'value', 'total']);
+      if (runs === undefined) continue;
+      found = true;
+      if (type.includes('wide')) totals.wides += runs;
+      else if (type.includes('no')) totals.no_balls += runs;
+      else if (type.includes('leg')) totals.leg_byes += runs;
+      else if (type.includes('bye')) totals.byes += runs;
+      else if (type.includes('penalt')) totals.penalties += runs;
+    }
+    if (!found) return null;
+    return {
+      ...totals,
+      total:
+        pickNumber(raw, ['total', 'r']) ??
+        totals.wides + totals.no_balls + totals.byes + totals.leg_byes + totals.penalties,
+    };
+  }
+  if (typeof raw === 'object') {
+    const wides = pickNumber(raw, ['wides', 'w', 'wide']) ?? 0;
+    const noBalls = pickNumber(raw, ['no_balls', 'noballs', 'nb', 'noBall']) ?? 0;
+    const byes = pickNumber(raw, ['byes', 'b']) ?? 0;
+    const legByes = pickNumber(raw, ['leg_byes', 'legbyes', 'lb']) ?? 0;
+    const penalties = pickNumber(raw, ['penalties', 'penalty', 'p']) ?? 0;
+    const total =
+      pickNumber(raw, ['total', 'r', 'runs']) ?? wides + noBalls + byes + legByes + penalties;
+    const hasAny =
+      pickNumber(raw, ['total', 'r', 'runs']) !== undefined ||
+      pickNumber(raw, ['wides', 'w', 'wide']) !== undefined ||
+      pickNumber(raw, ['no_balls', 'noballs', 'nb', 'noBall']) !== undefined ||
+      pickNumber(raw, ['byes', 'b']) !== undefined ||
+      pickNumber(raw, ['leg_byes', 'legbyes', 'lb']) !== undefined ||
+      pickNumber(raw, ['penalties', 'penalty', 'p']) !== undefined;
+    if (!hasAny) return null;
+    return { wides, no_balls: noBalls, byes, leg_byes: legByes, penalties, total };
+  }
+  return null;
+}
+
+function normalizeFallOfWickets(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const entries = raw
+    .map((entry, index) => {
+      if (typeof entry === 'string') {
+        const match = entry.match(/(\d+)[/-](\d+)\s*(?:\(([\d.]+)\))?/);
+        if (!match) return null;
+        return {
+          wicket: Number(match[1]),
+          runs: Number(match[2]),
+          over: match[3] ? clampText(match[3], 16) : null,
+          batter: null,
+          dismissal: entry,
+        };
+      }
+      if (!entry || typeof entry !== 'object') return null;
+      const wicket = pickNumber(entry, ['wicket', 'w', 'wicket_number']) ?? index + 1;
+      const runs = pickNumber(entry, ['runs', 'r', 'score', 'team_runs']);
+      if (runs === undefined) return null;
+      return {
+        wicket: Math.max(1, Math.trunc(wicket)),
+        runs,
+        over: clampText(entry.over ?? entry.o, 16) || null,
+        batter: playerName(entry.batter ?? entry.batsman ?? entry.player) || null,
+        dismissal: clampText(entry.dismissal ?? entry['dismissal-text'], 200) || null,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 20);
+  return entries.length > 0 ? entries : null;
+}
+
+function normalizePartnerships(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const entries = raw
+    .map((entry, index) => {
+      if (!entry || typeof entry !== 'object') return null;
+      const runs = pickNumber(entry, ['runs', 'r', 'total']);
+      if (runs === undefined) return null;
+      const batters = [];
+      for (const key of ['batter1', 'batter2', 'batsman1', 'batsman2', 'player1', 'player2']) {
+        const name = playerName(entry[key]);
+        if (name && !batters.includes(name)) batters.push(name);
+      }
+      if (Array.isArray(entry.batters)) {
+        for (const item of entry.batters) {
+          const name = playerName(item);
+          if (name && !batters.includes(name)) batters.push(name);
+        }
+      }
+      return {
+        wicket: pickNumber(entry, ['wicket', 'w', 'wicket_number']) ?? index + 1,
+        runs,
+        balls: pickNumber(entry, ['balls', 'b']) ?? null,
+        batters,
+        unbroken: entry.unbroken === true || entry.not_out === true,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 20);
+  return entries.length > 0 ? entries : null;
+}
+
+function normalizePowerplay(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const overs = pickNumber(raw, ['overs', 'o']);
+  const runs = pickNumber(raw, ['runs', 'r']);
+  if (overs === undefined || runs === undefined) return null;
+  return {
+    overs,
+    runs,
+    wickets: pickNumber(raw, ['wickets', 'w']) ?? 0,
+    legal_balls: oversToLegalBalls(overs),
+  };
+}
+
 export function normalizeScorecard(raw) {
   const data = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? raw : {};
   const entries = Array.isArray(data.scorecard)
@@ -255,11 +397,42 @@ export function normalizeScorecard(raw) {
 
   const innings = entries
     .filter((entry) => entry && typeof entry === 'object')
-    .map((entry, index) => ({
-      inning: clampText(entry.inning ?? entry.title ?? entry.name, 160) || `Innings ${index + 1}`,
-      batting: normalizeBatting(entry.batting ?? entry.batsmen),
-      bowling: normalizeBowling(entry.bowling ?? entry.bowlers),
-    }))
+    .map((entry, index) => {
+      const extras = normalizeExtras(entry.extras ?? entry.extra);
+      const fow = normalizeFallOfWickets(
+        entry.fow ?? entry.fall_of_wickets ?? entry.fallOfWickets,
+      );
+      const partnerships =
+        normalizePartnerships(entry.partnerships ?? entry.partnership) ?? null;
+      const powerplay = normalizePowerplay(entry.powerplay ?? entry.power_play) ?? null;
+      const didNotBatRaw = entry.did_not_bat ?? entry.didNotBat ?? entry.dnb;
+      const didNotBat = Array.isArray(didNotBatRaw)
+        ? didNotBatRaw.map((name) => playerName(name)).filter(Boolean)
+        : [];
+      const result = {
+        inning: clampText(entry.inning ?? entry.title ?? entry.name, 160) || `Innings ${index + 1}`,
+        batting: normalizeBatting(entry.batting ?? entry.batsmen),
+        bowling: normalizeBowling(entry.bowling ?? entry.bowlers),
+      };
+      const total = entry.total && typeof entry.total === 'object' ? entry.total : entry;
+      const runs = pickNumber(total, ['runs', 'r', 'total']);
+      const wickets = pickNumber(total, ['wickets', 'w']);
+      const overs = clampText(total.overs ?? total.o, 16);
+      if (runs !== undefined && wickets !== undefined && overs) {
+        const legalBalls = oversToLegalBalls(overs);
+        result.runs = Math.max(0, Math.trunc(runs));
+        result.wickets = Math.min(10, Math.max(0, Math.trunc(wickets)));
+        result.overs = overs;
+        result.legal_balls = legalBalls;
+        result.run_rate = legalBalls > 0 ? Math.round((result.runs * 600) / legalBalls) / 100 : 0;
+      }
+      if (extras) result.extras = extras;
+      if (fow) result.fall_of_wickets = fow;
+      if (partnerships) result.partnerships = partnerships;
+      if (powerplay) result.powerplay = powerplay;
+      if (didNotBat.length > 0) result.did_not_bat = didNotBat;
+      return result;
+    })
     .filter((entry) => entry.batting.length > 0 || entry.bowling.length > 0)
     .slice(0, 6);
 

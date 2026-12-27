@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { buildExternalShare } from '../services/share.service.js';
 
 function unavailableError(message) {
   const error = new Error(message);
@@ -25,8 +26,15 @@ export const unavailableExternalMatchesService = {
   },
 };
 
+export const unavailableExternalAnalyticsService = {
+  async getExternalAnalytics() {
+    throw unavailableError('Match analytics are unavailable');
+  },
+};
+
 export function createExternalMatchesRouter({
   externalMatchesService = unavailableExternalMatchesService,
+  analyticsService = unavailableExternalAnalyticsService,
 } = {}) {
   const router = Router();
 
@@ -59,6 +67,35 @@ export function createExternalMatchesRouter({
       }
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/share', async (req, res, next) => {
+    try {
+      const match = await externalMatchesService.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'External match not found' });
+        return;
+      }
+      const share = buildExternalShare(match);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(share);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/analytics', async (req, res, next) => {
+    try {
+      const analytics = await analyticsService.getExternalAnalytics(req.params.id);
+      if (!analytics) {
+        res.status(404).json({ error: 'External match not found' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(analytics);
     } catch (error) {
       next(error);
     }

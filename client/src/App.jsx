@@ -7,6 +7,12 @@ import ExternalMatchPage from './pages/ExternalMatchPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
+import PlayersPage from './pages/PlayersPage.jsx';
+import PlayerProfilePage from './pages/PlayerProfilePage.jsx';
+import TournamentsPage from './pages/TournamentsPage.jsx';
+import TournamentDetailPage from './pages/TournamentDetailPage.jsx';
+import NotificationsPage from './pages/NotificationsPage.jsx';
+import IntelligencePage from './pages/IntelligencePage.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import IntroVideo, { hasIntroPlayed } from './components/IntroVideo.jsx';
 
@@ -39,6 +45,12 @@ export default function App() {
                 <Route path="external-match/:id" element={<ExternalMatchPage />} />
                 <Route path="login" element={<LoginPage />} />
                 <Route path="signup" element={<SignupPage />} />
+                <Route path="players" element={<PlayersPage />} />
+                <Route path="players/:name" element={<PlayerProfilePage />} />
+                <Route path="tournaments" element={<TournamentsPage />} />
+                <Route path="tournaments/:id" element={<TournamentDetailPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="intelligence" element={<IntelligencePage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
             </Routes>

@@ -2,11 +2,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, LogOut, Menu, X } from 'lucide-react';
 import ApiStatusBadge from './ApiStatusBadge.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 const NAV_LINKS = [
   { href: '/#match-centre', label: 'Match centre' },
   { href: '/#real-matches', label: 'Real scores' },
+  { to: '/players', label: 'Players' },
+  { to: '/tournaments', label: 'Tournaments' },
+  { to: '/intelligence', label: 'Cricket AI' },
   { href: '/#features', label: 'Features' },
 ];
 
@@ -60,13 +64,22 @@ export default function Header({ health }) {
         <nav aria-label="Primary" className="flex items-center gap-1.5">
           <ul className="hidden items-center gap-1 lg:flex">
             {NAV_LINKS.map((link) => (
-              <li key={link.href}>
-                <a
-                  href={link.href}
-                  className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-india-blue/5 hover:text-india-blue focus-visible:bg-india-blue/5 focus-visible:text-india-blue"
-                >
-                  {link.label}
-                </a>
+              <li key={link.to ?? link.href}>
+                {link.to ? (
+                  <Link
+                    to={link.to}
+                    className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-india-blue/5 hover:text-india-blue focus-visible:bg-india-blue/5 focus-visible:text-india-blue"
+                  >
+                    {link.label}
+                  </Link>
+                ) : (
+                  <a
+                    href={link.href}
+                    className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-india-blue/5 hover:text-india-blue focus-visible:bg-india-blue/5 focus-visible:text-india-blue"
+                  >
+                    {link.label}
+                  </a>
+                )}
               </li>
             ))}
           </ul>
@@ -75,6 +88,7 @@ export default function Header({ health }) {
 
           {user ? (
             <div className="flex items-center gap-2">
+              <NotificationBell />
               <span className="hidden max-w-[9rem] truncate text-sm font-semibold text-india-navy sm:inline">
                 {user.name}
               </span>
@@ -133,17 +147,29 @@ export default function Header({ health }) {
       {menuOpen ? (
         <div id="mobile-primary-nav" className="border-t border-india-line bg-white lg:hidden">
           <nav aria-label="Mobile" className="container-page flex flex-col gap-1 py-3">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={closeMenu}
-                className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-india-blue/5 hover:text-india-blue"
-              >
-                {link.label}
-                <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-              </a>
-            ))}
+            {NAV_LINKS.map((link) =>
+              link.to ? (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  onClick={closeMenu}
+                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-india-blue/5 hover:text-india-blue"
+                >
+                  {link.label}
+                  <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                </Link>
+              ) : (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={closeMenu}
+                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-india-blue/5 hover:text-india-blue"
+                >
+                  {link.label}
+                  <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                </a>
+              ),
+            )}
             {!user && status !== 'verifying' ? (
               <div className="mt-2 flex items-center gap-2 border-t border-india-line pt-3">
                 <Link to="/login" onClick={closeMenu} className="btn-secondary flex-1 justify-center">

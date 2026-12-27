@@ -67,11 +67,11 @@ export function createExternalMatchesRepository(pool) {
       `insert into external_matches (
          provider, provider_match_id, data_source, name, match_type, status,
          provider_status, venue, match_date, start_time, teams, team_info, score,
-         fantasy_enabled, series_id, provider_sync_status, last_provider_sync_at
+         fantasy_enabled, series_id, series_name, provider_sync_status, last_provider_sync_at
        ) values (
          $1, $2, 'external', $3, $4, $5,
          $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb,
-         $13, $14, 'synced', now()
+         $13, $14, $15, 'synced', now()
        )
        on conflict (provider, provider_match_id) do update set
          name = excluded.name,
@@ -86,6 +86,7 @@ export function createExternalMatchesRepository(pool) {
          score = excluded.score,
          fantasy_enabled = excluded.fantasy_enabled,
          series_id = excluded.series_id,
+         series_name = excluded.series_name,
          provider_sync_status = 'synced',
          last_provider_sync_at = now(),
          last_error_code = null,
@@ -106,6 +107,7 @@ export function createExternalMatchesRepository(pool) {
         JSON.stringify(match.score ?? []),
         Boolean(match.fantasy_enabled),
         match.series_id ?? null,
+        match.series_name ?? null,
       ],
     );
     return normalizeRow(result.rows[0]);
@@ -220,6 +222,8 @@ export function toExternalMatchSnapshot(row, { now = new Date(), staleAfterMs = 
     match_type: row.match_type ?? '',
     status: row.status,
     provider_status: row.provider_status ?? '',
+    series_id: row.series_id ?? null,
+    series_name: row.series_name ?? null,
     venue: row.venue ?? '',
     date: row.match_date ?? '',
     start_time: toIso(row.start_time),

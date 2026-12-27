@@ -6,6 +6,7 @@ import { AskError } from '../services/ask.service.js';
 import { InningsSummaryError } from '../services/inningsSummary.service.js';
 import { ModerationUnavailableError } from '../ai/groqModeration.service.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
+import { buildSimulatorShare } from '../services/share.service.js';
 
 function unavailableError(message) {
   const error = new Error(message);
@@ -80,6 +81,15 @@ export const unavailableInningsSummaryService = {
   },
 };
 
+export const unavailableAnalyticsService = {
+  async getSimulatorAnalytics() {
+    throw unavailableError('Match analytics are unavailable');
+  },
+  async getExternalAnalytics() {
+    throw unavailableError('Match analytics are unavailable');
+  },
+};
+
 export function createMatchesRouter({
   matchesService = unavailableMatchesService,
   simulationService = unavailableSimulationService,
@@ -87,6 +97,7 @@ export function createMatchesRouter({
   chatService = unavailableChatService,
   askService = unavailableAskService,
   inningsSummaryService = unavailableInningsSummaryService,
+  analyticsService = unavailableAnalyticsService,
   authMiddleware,
 } = {}) {
   const router = Router();
@@ -128,6 +139,38 @@ export function createMatchesRouter({
       }
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({ balls });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/share', async (req, res, next) => {
+    try {
+      const snapshot =
+        typeof matchesService.getSnapshot === 'function'
+          ? await matchesService.getSnapshot(req.params.id)
+          : null;
+      const share = buildSimulatorShare(snapshot);
+      if (!share) {
+        res.status(404).json({ error: 'Match not found' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(share);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/analytics', async (req, res, next) => {
+    try {
+      const analytics = await analyticsService.getSimulatorAnalytics(req.params.id);
+      if (!analytics) {
+        res.status(404).json({ error: 'Match not found' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(analytics);
     } catch (error) {
       next(error);
     }

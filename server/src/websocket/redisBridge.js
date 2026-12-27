@@ -4,6 +4,7 @@ import { logger as defaultLogger } from '../utils/logger.js';
 
 const EVENT_CHANNEL = 'krikbuzz:events';
 const PRESENCE_CHANNEL = 'krikbuzz:presence';
+const USER_CHANNEL = 'krikbuzz:user-notifications';
 
 export function createRedisEventBridge({
   url,
@@ -11,6 +12,7 @@ export function createRedisEventBridge({
   logger = defaultLogger,
   channel = EVENT_CHANNEL,
   presenceChannel = PRESENCE_CHANNEL,
+  userChannel = USER_CHANNEL,
   instanceId = randomUUID(),
   connectTimeoutMs = 5000,
 } = {}) {
@@ -69,6 +71,21 @@ export function createRedisEventBridge({
     hub.setRemoteCount(presence.matchId, presence.origin, Number(presence.count));
   }
 
+  function handleUserMessage(message) {
+    let envelope;
+    try {
+      envelope = JSON.parse(message);
+    } catch (error) {
+      logger.warn('Redis user notification payload invalid', { message: error?.message });
+      return;
+    }
+    if (!envelope || typeof envelope.userId !== 'string') return;
+    if (envelope.origin === origin) return;
+    if (typeof hub.broadcastUser === 'function') {
+      hub.broadcastUser(envelope.userId, envelope.payload);
+    }
+  }
+
   function publishEvent(matchId, payload) {
     hub.broadcast(matchId, payload);
     if (!ready || !publisher?.isReady) return;
@@ -80,6 +97,20 @@ export function createRedisEventBridge({
           message: error?.message,
         });
       });
+  }
+
+  function publishUser(userId, payload) {
+    const local =
+      typeof hub.broadcastUser === 'function' ? hub.broadcastUser(userId, payload) : 0;
+    if (!ready || !publisher?.isReady) return local;
+    publisher
+      .publish(userChannel, JSON.stringify({ origin, userId: String(userId), payload }))
+      .catch((error) => {
+        logger.warn('Redis user notification publish failed; local delivery kept', {
+          message: error?.message,
+        });
+      });
+    return local;
   }
 
   function publishPresence(matchId, localCount) {
@@ -122,12 +153,18 @@ export function createRedisEventBridge({
       await subscriber.connect();
       await subscriber.subscribe(channel, handleEventMessage);
       await subscriber.subscribe(presenceChannel, handlePresenceMessage);
+      await subscriber.subscribe(userChannel, handleUserMessage);
       ready = true;
       hub.setCountListener((matchId, localCount) => publishPresence(matchId, localCount));
       for (const matchId of hub.activeMatches()) {
         publishPresence(matchId, hub.localCount(matchId));
       }
-      logger.info('Redis pub/sub bridge ready', { channel, presenceChannel, instanceId: origin });
+      logger.info('Redis pub/sub bridge ready', {
+        channel,
+        presenceChannel,
+        userChannel,
+        instanceId: origin,
+      });
       return true;
     } catch (error) {
       logger.warn('Redis pub/sub unavailable; using local-only delivery', {
@@ -162,9 +199,11 @@ export function createRedisEventBridge({
     instanceId: origin,
     channel,
     presenceChannel,
+    userChannel,
     start,
     close,
     publish: publishEvent,
+    publishUser,
     isReady: () => ready,
   };
 }

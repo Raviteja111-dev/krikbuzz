@@ -32,6 +32,11 @@ async function main() {
     askService: runtime.askService,
     inningsSummaryService: runtime.inningsSummaryService,
     externalMatchesService: runtime.externalMatchesService,
+    analyticsService: runtime.analyticsService,
+    notificationsService: runtime.notificationsService,
+    playersService: runtime.playersService,
+    tournamentsService: runtime.tournamentsService,
+    intelligenceService: runtime.intelligenceService,
     dbPool: runtime.pool,
   });
   const server = http.createServer(app);
@@ -43,6 +48,7 @@ async function main() {
     hub,
     matchesRepository: runtime.matchesRepo,
     externalMatchesRepository: runtime.externalMatchesRepository,
+    authService: runtime.authService,
   });
 
   if (runtime.redisBridge) {

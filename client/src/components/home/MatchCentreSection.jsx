@@ -11,6 +11,8 @@ import ChatPanel from './ChatPanel.jsx';
 import AskPanel from './AskPanel.jsx';
 import InningsSummaryPanel from './InningsSummaryPanel.jsx';
 import Match3DView from '../match/Match3DView.jsx';
+import MatchAnalyticsPanel from '../match/MatchAnalyticsPanel.jsx';
+import CricketIntelligencePanel from '../intelligence/CricketIntelligencePanel.jsx';
 
 const MAX_FEED_EVENTS = 60;
 
@@ -209,6 +211,13 @@ function MatchCentreMatch({
                 <Match3DView match={match} events={feedEvents} />
               </div>
             ) : null}
+            <div id="match-analytics" className="scroll-mt-24">
+              <MatchAnalyticsPanel
+                source="simulated"
+                matchId={match.id}
+                refreshKey={match.last_seq ?? 0}
+              />
+            </div>
             <div className="match-dashboard mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
               <div className="min-w-0">{liveFeed}</div>
               <div className="min-w-0 space-y-5">
@@ -218,6 +227,7 @@ function MatchCentreMatch({
               </div>
             </div>
             <div className="match-chat-wide mt-5">{renderFanChat(true)}</div>
+            <CricketIntelligencePanel matchId={match.id} compact />
             {summaries}
           </div>
         </>

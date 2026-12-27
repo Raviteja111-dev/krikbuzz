@@ -62,9 +62,49 @@ function mergeUniqueDeliveries(existing, incoming) {
   return Array.from(map.values()).slice(-200);
 }
 
+function overRank(over) {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(String(over ?? '').trim());
+  if (!match) return -1;
+  const major = Number(match[1]);
+  const minor = match[2] === undefined ? 0 : Number(match[2]);
+  return major * 100 + Math.min(minor, 99);
+}
+
+function selectLatestBall(commentary, latestScore) {
+  const entries = Array.isArray(commentary)
+    ? commentary.filter((entry) => entry && typeof entry === 'object')
+    : [];
+  if (entries.length === 0) return null;
+  const targetInning = String(latestScore?.inning ?? '').trim().toLowerCase();
+  let candidates = entries;
+  if (targetInning) {
+    const matching = entries.filter(
+      (entry) => String(entry.inning ?? '').trim().toLowerCase() === targetInning,
+    );
+    if (matching.length > 0) candidates = matching;
+  }
+  let best = candidates[0];
+  let bestRank = overRank(best.over);
+  let bestTime = best.timestamp ? new Date(best.timestamp).getTime() : -Infinity;
+  for (const entry of candidates.slice(1)) {
+    const rank = overRank(entry.over);
+    const time = entry.timestamp ? new Date(entry.timestamp).getTime() : -Infinity;
+    if (
+      rank > bestRank ||
+      (rank === bestRank && time > bestTime) ||
+      (rank === bestRank && time === bestTime)
+    ) {
+      best = entry;
+      bestRank = rank;
+      bestTime = time;
+    }
+  }
+  return best;
+}
+
 export function toExternalEvent(snapshot) {
   const latestScore = snapshot.score.at(-1) ?? null;
-  const latestBall = snapshot.commentary[0] ?? null;
+  const latestBall = selectLatestBall(snapshot.commentary, latestScore);
   return {
     type: 'external_match',
     data_source: 'external',

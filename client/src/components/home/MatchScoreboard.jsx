@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Activity, CircleDot, Radio, Target } from 'lucide-react';
+import ScorecardExtras from '../match/ScorecardExtras.jsx';
+import MatchShareButton from '../match/MatchShareButton.jsx';
+import FollowMatchButton from '../match/FollowMatchButton.jsx';
 import {
   formatChaseEquation,
   formatDeliveryPosition,
@@ -260,6 +264,19 @@ export default function MatchScoreboard({ match, fullBleed = false }) {
             </div>
           ) : null}
 
+          {fullBleed ? (
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <FollowMatchButton source="simulated" matchId={match.id} />
+              <MatchShareButton source="simulated" matchId={match.id} />
+              <Link
+                to="/intelligence"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
+              >
+                Ask Cricket AI
+              </Link>
+            </div>
+          ) : null}
+
           <nav
             aria-label="Match sections"
             className="no-scrollbar mt-6 flex gap-1.5 overflow-x-auto border-t border-white/10 pt-4"
@@ -341,10 +358,20 @@ export default function MatchScoreboard({ match, fullBleed = false }) {
               renderRow={(batter) => (
                 <>
                   <td className="px-3 py-2.5 font-semibold text-slate-900">
-                    {batter.name}
+                    <Link
+                      to={`/players/${encodeURIComponent(batter.name)}`}
+                      className="hover:text-india-blue hover:underline"
+                    >
+                      {batter.name}
+                    </Link>
                     {batter.is_out ? (
                       <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
                         out
+                      </span>
+                    ) : null}
+                    {batter.dismissal ? (
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                        {batter.dismissal}
                       </span>
                     ) : null}
                   </td>
@@ -372,7 +399,23 @@ export default function MatchScoreboard({ match, fullBleed = false }) {
               ]}
               renderRow={(bowler) => (
                 <>
-                  <td className="px-3 py-2.5 font-semibold text-slate-900">{bowler.name}</td>
+                  <td className="px-3 py-2.5 font-semibold text-slate-900">
+                    <Link
+                      to={`/players/${encodeURIComponent(bowler.name)}`}
+                      className="hover:text-india-blue hover:underline"
+                    >
+                      {bowler.name}
+                    </Link>
+                    {bowler.maidens > 0 || bowler.wides > 0 || bowler.no_balls > 0 ? (
+                      <span className="mt-0.5 block text-[11px] font-normal text-slate-500">
+                        {bowler.maidens > 0 ? `${bowler.maidens} maiden${bowler.maidens === 1 ? '' : 's'}` : ''}
+                        {bowler.maidens > 0 && (bowler.wides > 0 || bowler.no_balls > 0) ? ' - ' : ''}
+                        {bowler.wides > 0 ? `${bowler.wides} wd` : ''}
+                        {bowler.wides > 0 && bowler.no_balls > 0 ? ' ' : ''}
+                        {bowler.no_balls > 0 ? `${bowler.no_balls} nb` : ''}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2.5 text-right font-mono">{bowler.overs}</td>
                   <td className="px-3 py-2.5 text-right">{bowler.runs}</td>
                   <td className="px-3 py-2.5 text-right font-bold text-slate-900">
@@ -385,6 +428,8 @@ export default function MatchScoreboard({ match, fullBleed = false }) {
               )}
             />
           </div>
+
+          <ScorecardExtras scorecard={scorecard} />
         </div>
       </div>
     </article>

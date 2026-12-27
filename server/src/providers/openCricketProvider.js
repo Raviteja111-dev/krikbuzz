@@ -118,6 +118,7 @@ export function normalizeOpenCricketMatch(raw) {
     score,
     fantasy_enabled: false,
     series_id: clampText(raw.competition?.id, 120) || null,
+    series_name: clampText(raw.competition?.name ?? raw.competition?.title, 160) || null,
   };
 }
 
@@ -168,15 +169,106 @@ export function normalizeOpenCricketScorecard(raw) {
             })
             .filter((player) => player.name)
         : [];
-      return {
+      const result = {
         inning: clampText(entry.team ?? entry.name, 160) || `Innings ${index + 1}`,
         batting,
         bowling,
       };
+      const extrasRaw = entry.extras;
+      if (extrasRaw && typeof extrasRaw === 'object' && !Array.isArray(extrasRaw)) {
+        const wides = asNonNegativeInt(extrasRaw.wides ?? extrasRaw.w ?? extrasRaw.wide, 0);
+        const noBalls = asNonNegativeInt(
+          extrasRaw.no_balls ?? extrasRaw.noBalls ?? extrasRaw.nb,
+          0,
+        );
+        const byes = asNonNegativeInt(extrasRaw.byes ?? extrasRaw.b, 0);
+        const legByes = asNonNegativeInt(extrasRaw.leg_byes ?? extrasRaw.legByes ?? extrasRaw.lb, 0);
+        const penalties = asNonNegativeInt(extrasRaw.penalties ?? extrasRaw.penalty ?? extrasRaw.p, 0);
+        const totalRaw = extrasRaw.total ?? extrasRaw.runs ?? extrasRaw.r;
+        const hasAny = totalRaw !== undefined || Object.keys(extrasRaw).length > 0;
+        if (hasAny) {
+          result.extras = {
+            wides,
+            no_balls: noBalls,
+            byes,
+            leg_byes: legByes,
+            penalties,
+            total:
+              totalRaw !== undefined
+                ? asNonNegativeInt(totalRaw, wides + noBalls + byes + legByes + penalties)
+                : wides + noBalls + byes + legByes + penalties,
+          };
+        }
+      }
+      const fowRaw = entry.fow ?? entry.fall_of_wickets ?? entry.fallOfWickets;
+      if (Array.isArray(fowRaw) && fowRaw.length > 0) {
+        const fow = fowRaw
+          .map((item, fowIndex) => {
+            if (!item || typeof item !== 'object') return null;
+            const runs = Number(item.runs ?? item.r ?? item.score);
+            if (!Number.isFinite(runs)) return null;
+            return {
+              wicket: asNonNegativeInt(item.wicket ?? item.w ?? fowIndex + 1, fowIndex + 1) || fowIndex + 1,
+              runs,
+              over: clampText(item.over ?? item.o, 16) || null,
+              batter: clampText(item.batter?.name ?? item.batter ?? item.batsman, 120) || null,
+              dismissal: clampText(item.dismissal, 200) || null,
+            };
+          })
+          .filter(Boolean);
+        if (fow.length > 0) result.fall_of_wickets = fow;
+      }
+      const partnershipsRaw = entry.partnerships;
+      if (Array.isArray(partnershipsRaw) && partnershipsRaw.length > 0) {
+        const partnerships = partnershipsRaw
+          .map((item, pIndex) => {
+            if (!item || typeof item !== 'object') return null;
+            const runs = Number(item.runs ?? item.r ?? item.total);
+            if (!Number.isFinite(runs)) return null;
+            const batters = [];
+            for (const key of ['batter1', 'batter2', 'batsman1', 'batsman2']) {
+              const name = clampText(item[key]?.name ?? item[key], 120);
+              if (name && !batters.includes(name)) batters.push(name);
+            }
+            return {
+              wicket: asNonNegativeInt(item.wicket ?? item.w ?? pIndex + 1, pIndex + 1) || pIndex + 1,
+              runs,
+              balls:
+                item.balls !== undefined || item.b !== undefined
+                  ? asNonNegativeInt(item.balls ?? item.b, 0)
+                  : null,
+              batters,
+              unbroken: item.unbroken === true,
+            };
+          })
+          .filter(Boolean);
+        if (partnerships.length > 0) result.partnerships = partnerships;
+      }
+      const totalRaw = entry.total;
+      if (totalRaw && typeof totalRaw === 'object') {
+        const runs = asNonNegativeInt(totalRaw.runs, 0);
+        const wickets = Math.min(10, asNonNegativeInt(totalRaw.wickets, 0));
+        const overs = clampText(totalRaw.overs ?? '0', 16) || '0';
+        if (runs > 0 || wickets > 0 || oversToLegalBallsLocal(overs) > 0) {
+          const legalBalls = oversToLegalBallsLocal(overs);
+          result.runs = runs;
+          result.wickets = wickets;
+          result.overs = overs;
+          result.legal_balls = legalBalls;
+          result.run_rate = legalBalls > 0 ? Math.round((runs * 600) / legalBalls) / 100 : 0;
+        }
+      }
+      return result;
     })
     .filter((entry) => entry.batting.length > 0 || entry.bowling.length > 0)
     .slice(0, 6);
   return { innings };
+}
+
+function oversToLegalBallsLocal(overs) {
+  const match = String(overs ?? '').trim().match(/^(\d+)(?:\.(\d+))?$/);
+  if (!match) return 0;
+  return Number(match[1]) * 6 + Math.min(Math.max(Number(match[2]?.slice(0, 1) ?? 0), 0), 5);
 }
 
 export function normalizeOpenCricketDeliveries(raw) {

@@ -237,6 +237,53 @@ describe('G1 Redis Pub/Sub bridge across two instances', () => {
     });
   });
 
+  it('fans out user notifications to the same user on another instance without duplicates', async () => {
+    const broker = createFakeRedisBroker();
+    cleanup.push(() => broker.close());
+    const redisUrl = await broker.start();
+
+    const hubA = new MatchHub();
+    const hubB = new MatchHub();
+    const bridgeA = createRedisEventBridge({ url: redisUrl, hub: hubA, logger: silentLogger });
+    const bridgeB = createRedisEventBridge({ url: redisUrl, hub: hubB, logger: silentLogger });
+    cleanup.push(() => bridgeA.close());
+    cleanup.push(() => bridgeB.close());
+    expect(await bridgeA.start()).toBe(true);
+    expect(await bridgeB.start()).toBe(true);
+
+    const makeClient = (sink) => ({
+      ws: {
+        readyState: 1,
+        send: (data) => sink.push(JSON.parse(data)),
+      },
+      replaying: false,
+    });
+    const localA = [];
+    const localB = [];
+    const otherB = [];
+    hubA.addUser('user-1', makeClient(localA));
+    hubB.addUser('user-1', makeClient(localB));
+    hubB.addUser('user-2', makeClient(otherB));
+
+    const notification = {
+      type: 'notification',
+      notification: { id: 'n-1', title: 'Wicket!', body: 'Batter is out.' },
+    };
+    expect(bridgeA.publishUser('user-1', notification)).toBe(1);
+    expect(localA).toEqual([notification]);
+    await vi.waitFor(() => {
+      expect(localB).toEqual([notification]);
+    });
+    expect(otherB).toEqual([]);
+
+    const directB = { type: 'notification_ready', at: '2026-12-27T10:00:00.000Z' };
+    expect(bridgeB.publishUser('user-2', directB)).toBe(1);
+    expect(otherB).toEqual([directB]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(localA).toEqual([notification]);
+    expect(localB).toEqual([notification]);
+  });
+
   it('keeps local delivery working when Redis is unavailable', async () => {
     const hub = new MatchHub();
     const delivered = [];

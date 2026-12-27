@@ -23,6 +23,11 @@ export function createApp({
   askService,
   inningsSummaryService,
   externalMatchesService,
+  analyticsService,
+  notificationsService,
+  playersService,
+  tournamentsService,
+  intelligenceService,
   dbPool,
 } = {}) {
   const app = express();
@@ -84,12 +89,20 @@ export function createApp({
       askService,
       inningsSummaryService,
       externalMatchesService,
+      analyticsService,
+      notificationsService,
+      playersService,
+      tournamentsService,
+      intelligenceService,
       dbPool,
       logger,
     }),
   );
 
   app.all('/ws', (req, res) => {
+    res.status(426).json({ error: 'WebSocket upgrade required' });
+  });
+  app.all('/ws/notifications', (req, res) => {
     res.status(426).json({ error: 'WebSocket upgrade required' });
   });
 
@@ -112,7 +125,12 @@ export function createApp({
     );
 
     app.get('*', (req, res, next) => {
-      if (req.path === '/api' || req.path.startsWith('/api/') || req.path === '/ws') {
+      if (
+        req.path === '/api' ||
+        req.path.startsWith('/api/') ||
+        req.path === '/ws' ||
+        req.path.startsWith('/ws/')
+      ) {
         next();
         return;
       }
